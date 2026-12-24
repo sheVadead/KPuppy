@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { subtitleLanguageLabel, summarizeSubtitleTracks, sortSubtitleTracks, convertSubtitleUrlToVtt } from '../../src/utils/subtitles'
+import { subtitleLanguageLabel, summarizeSubtitleTracks, sortSubtitleTracks, fetchSubtitleCues, parseSubtitleCues, subtitleTextAt } from '../../src/utils/subtitles'
 
 describe('subtitleLanguageLabel', () => {
   it('maps ISO codes from Kinopub to readable names', () => {
@@ -50,33 +50,42 @@ describe('summarizeSubtitleTracks', () => {
   })
 })
 
-describe('convertSubtitleUrlToVtt', () => {
-  const originalCreate = URL.createObjectURL
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    URL.createObjectURL = originalCreate
-  })
+describe('subtitle cues', () => {
+  afterEach(() => vi.unstubAllGlobals())
 
-  function stub(body: string) {
-    const createObjectURL = vi.fn((_blob: Blob) => 'blob:sub')
-    URL.createObjectURL = createObjectURL as typeof URL.createObjectURL
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(new TextEncoder().encode(body))
-    }))
-    return createObjectURL
+  function stub(body: Uint8Array) {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, arrayBuffer: () => Promise.resolve(body) }))
   }
 
-  it('converts SRT and passes WebVTT through regardless of the URL', async () => {
-    stub('1\r\n00:00:01,000 --> 00:00:02,000\r\nПривет\r\n')
-    expect(await convertSubtitleUrlToVtt('https://example.com/sub?id=1')).toBe('blob:sub')
-    stub('WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n')
-    expect(await convertSubtitleUrlToVtt('https://example.com/a.vtt')).toBe('blob:sub')
+  it('parses SRT with BOM, CRLF and markup', () => {
+    expect(parseSubtitleCues('\uFEFF1\r\n00:00:01,500 --> 00:00:02,000\r\n<i>Привет</i>\r\n{\\an8}a &amp; b < c\r\n\r\n2\r\n01:00:00,000 --> 01:00:01,000\r\n42\r\n')).toEqual([
+      { start: 1.5, end: 2, text: 'Привет\na & b < c' },
+      { start: 3600, end: 3601, text: '42' }
+    ])
+  })
+
+  it('parses WebVTT with short timestamps and cue settings', () => {
+    expect(parseSubtitleCues('WEBVTT\n\nNOTE x\n\n00:01.000 --> 00:02.000 line:80%\nHi\n')).toEqual([
+      { start: 1, end: 2, text: 'Hi' }
+    ])
+  })
+
+  it('returns the active text, joining overlapping cues', () => {
+    const cues = [{ start: 1, end: 5, text: 'a' }, { start: 2, end: 3, text: 'b' }]
+    expect(subtitleTextAt(cues, 0.5)).toBe('')
+    expect(subtitleTextAt(cues, 2.5)).toBe('a\nb')
+    expect(subtitleTextAt(cues, 3)).toBe('a')
+    expect(subtitleTextAt(cues, 5)).toBe('')
+  })
+
+  it('falls back to windows-1251', async () => {
+    const head = new TextEncoder().encode('1\n00:00:01,000 --> 00:00:02,000\n')
+    stub(new Uint8Array([...head, 0xcf, 0xf0, 0xe8]))
+    expect((await fetchSubtitleCues('https://example.com/a.srt'))?.[0].text).toBe('При')
   })
 
   it('returns null for a response without cues', async () => {
-    const createObjectURL = stub('<html>expired link</html>')
-    expect(await convertSubtitleUrlToVtt('https://example.com/a.srt')).toBeNull()
-    expect(createObjectURL).not.toHaveBeenCalled()
+    stub(new TextEncoder().encode('<html>expired link</html>'))
+    expect(await fetchSubtitleCues('https://example.com/a.srt')).toBeNull()
   })
 })

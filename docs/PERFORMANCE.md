@@ -73,6 +73,14 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
+### v0.1.15
+
+Not an optimization. Subtitles are drawn by `SubtitleOverlay` instead of
+`<track>`, after a TV report of tracks that load but never appear. The overlay
+polls `currentTime` every 100 ms only while subtitles are on; `PlayerScreen`
+does not re-render, and the overlay itself does so only when the text changes.
+Verified in jsdom and desktop Chromium only; check smoothness on a TV.
+
 ### v0.1.12
 
 No performance change. Ships the shelf-end fix for the fixed focus slot (#12):

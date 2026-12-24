@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/preact'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/preact'
 import { h } from 'preact'
 import { PlayerScreen, PROGRESS_SAVE_INTERVAL_MS } from '../../src/screens/PlayerScreen'
 import { I18nProvider } from '../../src/i18n/context'
@@ -384,6 +384,22 @@ describe('PlayerScreen', () => {
       )
 
       expect(video.querySelectorAll('track').length).toBe(0)
+    })
+
+    it('draws the selected subtitles over the video and removes them when switched off', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        arrayBuffer: () => Promise.resolve(new TextEncoder().encode('1\n00:00:00,000 --> 00:00:10,000\nHello\n'))
+      }))
+      const subtitles = [{ lang: 'en', shift: 0, embed: false, forced: false, file: '', url: 'https://example.com/sub?id=1' }]
+      renderWithI18n(<PlayerScreen {...mockProps} subtitles={subtitles} />)
+
+      fireEvent.click(document.querySelector('.player-hint-subtitles')!)
+      fireEvent.click(document.querySelectorAll('.player-panel-item')[1])
+      await waitFor(() => expect(document.querySelector('.player-subtitles')?.textContent).toBe('Hello'))
+
+      fireEvent.click(document.querySelectorAll('.player-panel-item')[0])
+      await waitFor(() => expect(document.querySelector('.player-subtitles')).toBeNull())
     })
 
     it('shows subtitle button immediately when subtitle URLs exist', () => {
