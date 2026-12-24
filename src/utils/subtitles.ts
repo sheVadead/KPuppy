@@ -116,8 +116,8 @@ export function summarizeSubtitleTracks(subs: Subtitle[]): string {
     .join(' · ')
 }
 
-/** Convert remote SRT (or plain text) to a blob: URL for <track src>. ValeraGin-style lazy convert. */
-export async function convertSrtUrlToVtt(src: string, signal?: AbortSignal): Promise<string | null> {
+/** Fetch remote SRT or VTT and return a blob: URL for <track src>; null when it has no cues. */
+export async function convertSubtitleUrlToVtt(src: string, signal?: AbortSignal): Promise<string | null> {
   try {
     const response = await fetch(src, signal ? { signal } : undefined)
     if (!response.ok) return null
@@ -136,6 +136,7 @@ export async function convertSrtUrlToVtt(src: string, signal?: AbortSignal): Pro
     const vttBody = trimmed.startsWith('WEBVTT')
       ? text
       : srtToVtt(text)
+    if (!vttBody.includes('-->')) return null
 
     const blob = new Blob([vttBody], { type: 'text/vtt' })
     return URL.createObjectURL(blob)

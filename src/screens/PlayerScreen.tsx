@@ -5,7 +5,7 @@ import { withHlsAudioIndex, getStreamUrl, getAvailableQualities } from '../webos
 import { saveAudioPreference, getAudioTrackName } from '../storage'
 import { KEY_CODES } from '../hooks'
 import { useI18n } from '../i18n'
-import { convertSrtUrlToVtt, isSrtUrl, sortSubtitleTracks, subtitleLanguageLabel } from '../utils/subtitles'
+import { convertSubtitleUrlToVtt, isSrtUrl, sortSubtitleTracks, subtitleLanguageLabel } from '../utils/subtitles'
 import type { EpisodeNavigationTarget, SeasonSummary } from '../utils/episodes'
 import { isVideosSummary } from '../utils/videoVersions'
 import {
@@ -176,6 +176,7 @@ export function PlayerScreen({
   const [duration, setDuration] = useState(0)
   const [buffered, setBuffered] = useState(0)
   const [subtitleLoading, setSubtitleLoading] = useState(false)
+  const [subtitleFailed, setSubtitleFailed] = useState(false)
   const vttCacheRef = useRef<Map<string, string>>(new Map())
   const subtitleRequestRef = useRef(0)
   const audioApplyTimerRef = useRef<number>(0)
@@ -243,6 +244,7 @@ export function PlayerScreen({
       clearVideoTracks(videoRef.current)
     }
     setSubtitleLoading(false)
+    setSubtitleFailed(false)
     setUseMseHls(false)
     setIsLiveStream(false)
     setLiveDiagLines(null)
@@ -721,21 +723,22 @@ export function PlayerScreen({
     const requestId = ++subtitleRequestRef.current
 
     try {
-      let src = sub.url
-      if (isSrtUrl(sub.url, sub.file)) {
-        const cached = vttCacheRef.current.get(sub.url)
-        if (cached) {
-          src = cached
-        } else {
-          setSubtitleLoading(true)
-          const converted = await convertSrtUrlToVtt(sub.url)
-          if (requestId !== subtitleRequestRef.current) return
-          if (!converted) {
-            if (import.meta.env.DEV) console.error('Subtitle convert failed:', sub.lang)
-            return
-          }
+      // Always fetch: a cross-origin <track src> is blocked by the browser, and
+      // the URL does not reliably reveal the format.
+      let src = vttCacheRef.current.get(sub.url)
+      if (!src) {
+        setSubtitleLoading(true)
+        const converted = await convertSubtitleUrlToVtt(sub.url)
+        if (requestId !== subtitleRequestRef.current) return
+        if (converted) {
           vttCacheRef.current.set(sub.url, converted)
           src = converted
+        } else if (isSrtUrl(sub.url, sub.file)) {
+          // <track> cannot parse SRT, so there is nothing left to try.
+          setSubtitleFailed(true)
+          return
+        } else {
+          src = sub.url
         }
       }
 
@@ -753,6 +756,9 @@ export function PlayerScreen({
         if (track.track) track.track.mode = 'showing'
       }
       track.addEventListener('load', applyShowing)
+      track.addEventListener('error', () => {
+        if (requestId === subtitleRequestRef.current) setSubtitleFailed(true)
+      })
       applyShowing()
     } finally {
       if (requestId === subtitleRequestRef.current) {
@@ -776,6 +782,7 @@ export function PlayerScreen({
     pendingSubtitleIndexRef.current = index
     subtitleRequestRef.current += 1
     setSubtitleLoading(false)
+    setSubtitleFailed(false)
 
     if (!options?.debounce) {
       clearSubtitleApplyTimer()
@@ -1552,6 +1559,7 @@ export function PlayerScreen({
                   >
                     {subtitleLanguageLabel(sub.lang, sub.forced)}
                     {subtitleLoading && idx === controls.selectedSubtitleIndex ? ` (${t.loading})` : ''}
+                    {subtitleFailed && idx === controls.selectedSubtitleIndex ? ` (${t.subtitlesFailed})` : ''}
                   </button>
                 ))}
               </div>

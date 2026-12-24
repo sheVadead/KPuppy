@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { subtitleLanguageLabel, summarizeSubtitleTracks, sortSubtitleTracks } from '../../src/utils/subtitles'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { subtitleLanguageLabel, summarizeSubtitleTracks, sortSubtitleTracks, convertSubtitleUrlToVtt } from '../../src/utils/subtitles'
 
 describe('subtitleLanguageLabel', () => {
   it('maps ISO codes from Kinopub to readable names', () => {
@@ -47,5 +47,36 @@ describe('summarizeSubtitleTracks', () => {
       { lang: 'RUS', shift: 0, embed: false, forced: false, file: 'b', url: 'b' },
       { lang: 'eng', shift: 0, embed: false, forced: true, file: 'c', url: 'c' },
     ])).toBe('Русский ×2 · English Forced')
+  })
+})
+
+describe('convertSubtitleUrlToVtt', () => {
+  const originalCreate = URL.createObjectURL
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    URL.createObjectURL = originalCreate
+  })
+
+  function stub(body: string) {
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:sub')
+    URL.createObjectURL = createObjectURL as typeof URL.createObjectURL
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(new TextEncoder().encode(body))
+    }))
+    return createObjectURL
+  }
+
+  it('converts SRT and passes WebVTT through regardless of the URL', async () => {
+    stub('1\r\n00:00:01,000 --> 00:00:02,000\r\nПривет\r\n')
+    expect(await convertSubtitleUrlToVtt('https://example.com/sub?id=1')).toBe('blob:sub')
+    stub('WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n')
+    expect(await convertSubtitleUrlToVtt('https://example.com/a.vtt')).toBe('blob:sub')
+  })
+
+  it('returns null for a response without cues', async () => {
+    const createObjectURL = stub('<html>expired link</html>')
+    expect(await convertSubtitleUrlToVtt('https://example.com/a.srt')).toBeNull()
+    expect(createObjectURL).not.toHaveBeenCalled()
   })
 })
