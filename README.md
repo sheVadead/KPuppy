@@ -5,23 +5,17 @@
 
 KinoPub client for LG webOS TV — movies, series, Live TV, collections, and a remote-friendly player.
 
-Based on [twttr/KPuppy](https://github.com/twttr/KPuppy). This fork: https://github.com/darkpal/KPuppy
+Based on [twttr/KPuppy](https://github.com/twttr/KPuppy) and [darkpal/KPuppy](https://github.com/darkpal/KPuppy). This fork: https://github.com/sheVadead/KPuppy
 
 ## Install (Homebrew Channel)
 
 Add this repository URL in Homebrew Channel → Settings → Add repository:
 
 ```text
-https://git.new/kpuppy
+https://raw.githubusercontent.com/sheVadead/KPuppy/main/homebrew/apps.json
 ```
 
-The short link redirects to the full feed URL, which works as well:
-
-```text
-https://raw.githubusercontent.com/darkpal/KPuppy/main/homebrew/apps.json
-```
-
-Packages are published via [GitHub Releases](https://github.com/darkpal/KPuppy/releases/latest).
+Packages are published via [GitHub Releases](https://github.com/sheVadead/KPuppy/releases/latest).
 
 ## Features
 

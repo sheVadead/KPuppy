@@ -89,8 +89,8 @@ jobs:
               type: "web",
               title: "KPuppy",
               appDescription: "KinoPub client for LG webOS TV",
-              iconUri: "https://raw.githubusercontent.com/darkpal/KPuppy/main/webos-meta/icon.png",
-              sourceUrl: "https://github.com/darkpal/KPuppy",
+              iconUri: `https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/main/webos-meta/icon.png`,
+              sourceUrl: `https://github.com/${process.env.GITHUB_REPOSITORY}`,
               rootRequired: false,
               ipkUrl: process.env.IPK,
               ipkHash: { sha256: process.env.SHA }
