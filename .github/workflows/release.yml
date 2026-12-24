@@ -69,7 +69,6 @@ jobs:
       - name: Build
         if: steps.version.outputs.exists == 'false'
         env:
-          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           VITE_CLIENT_SECRET: ${{ secrets.VITE_CLIENT_SECRET }}
         run: npm run build
 

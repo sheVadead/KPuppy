@@ -22,8 +22,7 @@ with both files. It skips versions that already have a release and can also be
 started by hand from the Actions tab. Until it finishes (a couple of minutes)
 the feed points at a manifest that does not exist yet.
 
-Optional repository secrets used by the build: `VITE_SENTRY_DSN`,
-`VITE_CLIENT_SECRET`.
+Optional repository secret used by the build: `VITE_CLIENT_SECRET`.
 
 ## Steps (manual fallback)
 
