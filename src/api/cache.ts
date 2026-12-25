@@ -8,6 +8,17 @@ const inflight = new Map<string, Promise<unknown>>()
 
 const DEFAULT_TTL = 5 * 60 * 1000
 
+/** Full titles are heavy (every season and episode) and load for each title focus rests on. */
+const DETAILS_PREFIX = 'item:nolinks:'
+const MAX_DETAILS = 60
+const MAX_ENTRIES = 400
+
+/** Map keeps insertion order and reads re-insert, so the first keys are the least recently used. */
+function dropOldest(limit: number, prefix = ''): void {
+  const keys = Array.from(cache.keys()).filter(key => key.indexOf(prefix) === 0)
+  keys.slice(0, Math.max(0, keys.length - limit)).forEach(key => cache.delete(key))
+}
+
 export function getCached<T>(key: string, ttl: number = DEFAULT_TTL): T | null {
   const entry = cache.get(key)
   if (!entry) return null
@@ -17,14 +28,19 @@ export function getCached<T>(key: string, ttl: number = DEFAULT_TTL): T | null {
     return null
   }
 
+  cache.delete(key)
+  cache.set(key, entry)
   return entry.data as T
 }
 
 export function setCache<T>(key: string, data: T): void {
+  cache.delete(key)
   cache.set(key, {
     data,
     timestamp: Date.now()
   })
+  if (key.indexOf(DETAILS_PREFIX) === 0) dropOldest(MAX_DETAILS, DETAILS_PREFIX)
+  if (cache.size > MAX_ENTRIES) dropOldest(MAX_ENTRIES)
 }
 
 export function invalidateCache(pattern?: string): void {

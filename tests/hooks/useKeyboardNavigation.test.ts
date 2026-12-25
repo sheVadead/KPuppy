@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook } from '@testing-library/preact'
 import { useKeyboardNavigation, KEY_CODES } from '../../src/hooks/useKeyboardNavigation'
 
-function fireKeyDown(keyCode: number) {
-  const event = new KeyboardEvent('keydown', { keyCode, bubbles: true })
+function fireKeyDown(keyCode: number, repeat = false) {
+  const event = new KeyboardEvent('keydown', { keyCode, repeat, bubbles: true })
   document.dispatchEvent(event)
 }
 
@@ -122,5 +122,20 @@ describe('useKeyboardNavigation', () => {
 
     fireKeyDown(KEY_CODES.UP)
     expect(onUp).not.toHaveBeenCalled()
+  })
+
+  it('repeats only movement while a key is held', () => {
+    const handlers = { onDown: vi.fn(), onEnter: vi.fn(), onBack: vi.fn(), onRed: vi.fn() }
+    renderHook(() => useKeyboardNavigation(handlers))
+
+    for (const key of [KEY_CODES.DOWN, KEY_CODES.ENTER, KEY_CODES.BACK, KEY_CODES.RED]) {
+      fireKeyDown(key)
+      fireKeyDown(key, true)
+      fireKeyDown(key, true)
+    }
+    expect(handlers.onDown).toHaveBeenCalledTimes(3)
+    expect(handlers.onEnter).toHaveBeenCalledTimes(1)
+    expect(handlers.onBack).toHaveBeenCalledTimes(1)
+    expect(handlers.onRed).toHaveBeenCalledTimes(1)
   })
 })

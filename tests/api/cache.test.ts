@@ -11,6 +11,26 @@ describe('cache', () => {
     vi.useRealTimers()
   })
 
+  it('keeps the 60 most recently used titles', () => {
+    for (let id = 0; id < 60; id++) setCache(`item:nolinks:${id}`, id)
+    setCache('genres', 'kept')
+    getCached('item:nolinks:0')
+    setCache('item:nolinks:60', 60)
+
+    expect(getCached('item:nolinks:0')).toBe(0)
+    expect(getCached('item:nolinks:1')).toBeNull()
+    expect(getCached('item:nolinks:60')).toBe(60)
+    expect(getCached('genres')).toBe('kept')
+  })
+
+  it('does not extend the lifetime of an entry by reading it', () => {
+    setCache('test', 1)
+    vi.advanceTimersByTime(4 * 60 * 1000)
+    expect(getCached('test')).toBe(1)
+    vi.advanceTimersByTime(2 * 60 * 1000)
+    expect(getCached('test')).toBeNull()
+  })
+
   describe('getCached/setCache', () => {
     it('returns null for missing key', () => {
       expect(getCached('missing')).toBeNull()

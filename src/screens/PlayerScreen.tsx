@@ -99,6 +99,10 @@ function resolveEpisodesFocus(
   return { seasonIndex, episodeIndex }
 }
 
+/** Keyframes may put a seek a little before its target. */
+const START_TOLERANCE_S = 15
+const MAX_START_SEEKS = 3
+
 export function PlayerScreen({
   url,
   title,
@@ -130,6 +134,14 @@ export function PlayerScreen({
   const displayedTimeSecondRef = useRef(-1)
   const isSeekingRef = useRef(false)
   const startTimeAppliedRef = useRef(false)
+  /**
+   * Where playback was told to start and has not arrived yet. Some streams drop
+   * the first seek; until it succeeds nothing may be saved over the old position.
+   */
+  const pendingStartRef = useRef<number | null>(null)
+  const startSeekTriesRef = useRef(0)
+  const startTimeRef = useRef(startTime)
+  startTimeRef.current = startTime
   const resumeAfterReloadRef = useRef<number | null>(null)
   const endedNavigationRef = useRef(false)
   const hlsRef = useRef<Hls | null>(null)
@@ -193,6 +205,8 @@ export function PlayerScreen({
   useEffect(() => {
     endedNavigationRef.current = false
     startTimeAppliedRef.current = false
+    pendingStartRef.current = startTimeRef.current > 0 ? startTimeRef.current : null
+    startSeekTriesRef.current = 0
     resumeAfterReloadRef.current = null
     lastTimeRef.current = 0
     displayedTimeSecondRef.current = -1
@@ -232,7 +246,7 @@ export function PlayerScreen({
   const flushTime = useCallback((time?: number) => {
     const video = videoRef.current
     const value = Math.floor(time ?? video?.currentTime ?? 0)
-    if (value > 0) {
+    if (value > 0 && !(pendingStartRef.current !== null && value < pendingStartRef.current - START_TOLERANCE_S)) {
       lastTimeRef.current = value
       onTimeUpdate?.(value)
     }
@@ -243,7 +257,7 @@ export function PlayerScreen({
       const video = videoRef.current
       if (!video || video.paused || video.ended) return
       const value = video.currentTime
-      if (!Number.isFinite(value) || value <= 0) return
+      if (!Number.isFinite(value) || value <= 0 || pendingStartRef.current !== null) return
       if (Math.abs(value - lastTimeRef.current) < 1) return
       lastTimeRef.current = value
       onTimeUpdate?.(value)
@@ -272,6 +286,8 @@ export function PlayerScreen({
       const target = resumeAfterReloadRef.current
       resumeAfterReloadRef.current = null
       if (target != null && target > 0 && Number.isFinite(target)) {
+        pendingStartRef.current = target
+        startSeekTriesRef.current = 0
         video.currentTime = target
         setCurrentTime(target)
       }
@@ -420,7 +436,7 @@ export function PlayerScreen({
     if (!video) return
     setPlaybackError(null)
     setIsBuffering(true)
-    reloadStream(nextSrc, resumeAfterReloadRef.current ?? video.currentTime, video.paused)
+    reloadStream(nextSrc, resumeAfterReloadRef.current ?? pendingStartRef.current ?? video.currentTime, video.paused)
   }, [reloadStream])
 
   const autoHideBlocked = controls.activePanel !== 'none' || (!isPlaying && zone === 'row')
@@ -448,15 +464,24 @@ export function PlayerScreen({
   const togglePlay = useCallback(() => {
     const video = videoRef.current
     if (!video) return
-    if (video.paused) {
+    if (video.ended && onPlayNextEpisode) {
+      // The automatic start failed: replaying from 0:00 would overwrite this
+      // episode's progress, and it is not what the viewer waits for.
+      onPlayNextEpisode()
+    } else if (video.paused) {
       playVideo(video)
     } else {
       video.pause()
     }
     showControls()
-  }, [showControls])
+  }, [showControls, onPlayNextEpisode])
 
-  const keySeek = useKeySeek(videoRef, url, setCurrentTime)
+  /** The viewer chose a position: it replaces the one playback should have started from. */
+  const onUserSeek = useCallback((time: number) => {
+    pendingStartRef.current = null
+    setCurrentTime(time)
+  }, [])
+  const keySeek = useKeySeek(videoRef, url, onUserSeek)
 
   const seekToClientX = useCallback((clientX: number) => {
     const video = videoRef.current
@@ -465,10 +490,10 @@ export function PlayerScreen({
 
     const nextTime = ratio * video.duration
     video.currentTime = nextTime
-    setCurrentTime(nextTime)
+    onUserSeek(nextTime)
     flushTime(nextTime)
     showControls()
-  }, [flushTime, getRatioFromClientX, showControls])
+  }, [flushTime, getRatioFromClientX, onUserSeek, showControls])
 
   const updateHoverPreview = useCallback((clientX: number) => {
     const video = videoRef.current
@@ -764,6 +789,17 @@ export function PlayerScreen({
         displayedTimeSecondRef.current = displayedSecond
         setCurrentTime(video.currentTime)
       }
+      if (pendingStartRef.current !== null) {
+        if (video.currentTime < pendingStartRef.current - START_TOLERANCE_S) {
+          // The first seek belongs to loadedmetadata; these only repeat it.
+          if (startTimeAppliedRef.current && !video.seeking && startSeekTriesRef.current < MAX_START_SEEKS) {
+            startSeekTriesRef.current += 1
+            video.currentTime = pendingStartRef.current
+          }
+          return
+        }
+        pendingStartRef.current = null
+      }
       if (onTimeUpdate && Math.abs(video.currentTime - lastTimeRef.current) >= 10) {
         lastTimeRef.current = video.currentTime
         onTimeUpdate(video.currentTime)
@@ -779,6 +815,7 @@ export function PlayerScreen({
       if (resumeAfterReloadRef.current != null) return
       if (!startTimeAppliedRef.current && Number.isFinite(startTime) && startTime > 0) {
         startTimeAppliedRef.current = true
+        pendingStartRef.current = startTime
         video.currentTime = startTime
         setCurrentTime(startTime)
         lastTimeRef.current = startTime
@@ -1105,7 +1142,7 @@ export function PlayerScreen({
     const isPlay = key === 'MediaPlay' || keyCode === KEY_CODES.PLAY
     const isPause = key === 'MediaPause' || keyCode === KEY_CODES.PAUSE
     if (isPlay || isPause || key === 'MediaPlayPause' || keyCode === KEY_CODES.PLAY_PAUSE) {
-      if (isPlay) playVideo(videoRef.current)
+      if (isPlay && !videoRef.current?.ended) playVideo(videoRef.current)
       else if (isPause) videoRef.current?.pause()
       else togglePlay()
       showControls()

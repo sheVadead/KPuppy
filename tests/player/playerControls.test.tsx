@@ -338,6 +338,39 @@ describe('player controls', () => {
       expect(props.onBack).toHaveBeenCalledTimes(1)
     })
   })
+
+  it('saves nothing until playback has reached the resume position', async () => {
+    const onTimeUpdate = vi.fn()
+    const { video, seeks, play, moveTo } = setup({ startTime: 1200, onTimeUpdate })
+    fireEvent.loadedMetadata(video)
+    expect(seeks).toEqual([1200])
+
+    // The stream ignored the seek and plays from the beginning.
+    play()
+    moveTo(0)
+    expect(seeks.slice(-1)).toEqual([1200])
+    moveTo(30)
+    await wait(20_000)
+    expect(onTimeUpdate).not.toHaveBeenCalled()
+
+    moveTo(1201)
+    moveTo(1212)
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(1212)
+  })
+
+  it('offers the next episode again on OK instead of replaying the finished one', () => {
+    const onPlayNextEpisode = vi.fn()
+    const onTimeUpdate = vi.fn()
+    const { video } = setup({ onPlayNextEpisode, onTimeUpdate })
+    fireEvent.ended(video)
+    expect(onPlayNextEpisode).toHaveBeenCalledTimes(1)
+    Object.defineProperty(video, 'ended', { configurable: true, value: true })
+    vi.mocked(HTMLMediaElement.prototype.play).mockClear()
+
+    press(KEY.OK)
+    expect(onPlayNextEpisode).toHaveBeenCalledTimes(2)
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+  })
 })
 
 describe('formatTime', () => {

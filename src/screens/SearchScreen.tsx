@@ -20,6 +20,7 @@ export interface SearchScreenState {
   query: string
   field: SearchField
   type: string | null
+  sort?: MovieSortMode
 }
 
 export const DEFAULT_SEARCH_STATE: SearchScreenState = {
@@ -99,7 +100,7 @@ export function SearchScreen({
   /** One entry per loaded page: sorting never moves cards that are already shown. */
   const [pages, setPages] = useState<MovieItem[][]>([])
   const [total, setTotal] = useState(0)
-  const [sortMode, setSortMode] = useState<MovieSortMode>('default')
+  const [sortMode, setSortMode] = useState<MovieSortMode>(resolved.sort || 'default')
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [searchFailed, setSearchFailed] = useState(false)
@@ -115,6 +116,7 @@ export function SearchScreen({
   /** The viewer asked for the results before they arrived. */
   const goToResultsRef = useRef(startsWithQuery)
   const requestRef = useRef(0)
+  const wantedIndexRef = useRef(initialFocusIndex)
   const pageRef = useRef({ loaded: 0, total: 0, busy: false })
   const enterTimerRef = useRef(0)
   const resultsContainerRef = useRef<HTMLDivElement>(null)
@@ -138,8 +140,13 @@ export function SearchScreen({
   const { itemsPerRow, cardWidth } = useGridLayout('.search-results .category-grid', 190, [results.length, loading, hasSearched])
 
   useEffect(() => {
-    onStateChangeRef.current?.({ query, field: searchField, type: selectedType })
-  }, [query, searchField, selectedType])
+    onStateChangeRef.current?.({
+      query,
+      field: searchField,
+      type: selectedType,
+      ...(sortMode !== 'default' && { sort: sortMode })
+    })
+  }, [query, searchField, selectedType, sortMode])
 
   useEffect(() => {
     onFocusChangeRef.current?.(resultIndex)
@@ -208,14 +215,31 @@ export function SearchScreen({
         })
         if (request !== requestRef.current) return
         const { items, pagination } = response
-        pageRef.current = { loaded: 1, total: pagination.total, busy: false }
-        setPages(items.length > 0 ? [items] : [])
+        const loadedPages = items.length > 0 ? [items] : []
+        // Back from the player: also the pages up to the title it was started from.
+        const wanted = Math.min(Math.floor(wantedIndexRef.current / RESULTS_PER_PAGE) + 1, pagination.total)
+        wantedIndexRef.current = 0
+        while (loadedPages.length > 0 && loadedPages.length < wanted) {
+          const next = await searchItems({
+            q: query,
+            page: loadedPages.length + 1,
+            perpage: RESULTS_PER_PAGE,
+            type: selectedType || undefined,
+            field: searchField
+          }).catch(() => null)
+          if (request !== requestRef.current) return
+          if (!next || next.items.length === 0) break
+          loadedPages.push(next.items)
+        }
+        const count = loadedPages.reduce((sum, page) => sum + page.length, 0)
+        pageRef.current = { loaded: Math.max(1, loadedPages.length), total: pagination.total, busy: false }
+        setPages(loadedPages)
         setTotal(pagination.totalItems)
         setHasSearched(true)
         const restore = goToResultsRef.current
         goToResultsRef.current = false
         setScrollWithFocus(true)
-        setResultIndex(prev => Math.max(0, Math.min(prev, items.length - 1)))
+        setResultIndex(prev => Math.max(0, Math.min(prev, count - 1)))
         setFocusArea(prev => {
           if (items.length === 0) return prev === 'results' || prev === 'retry' ? 'query' : prev
           return restore || prev === 'retry' ? 'results' : prev

@@ -79,6 +79,15 @@ interface NavHistoryEntry {
   searchState: SearchScreenState | null
   categoryGenreId: number | null
   categoryFilters: CategoryFilters | null
+  screenFocus: Record<string, ScreenFocusState>
+  sections: SectionsState
+}
+
+/** Where the user is inside the open section; read when it remounts after the player. */
+interface SectionsState {
+  bookmarks?: BookmarksPosition
+  collections?: CollectionsState
+  history?: HistoryScreenState
 }
 
 interface AppState {
@@ -145,7 +154,11 @@ function applyReturnTo(state: AppState, saved: ReturnToState): AppState {
   }
 }
 
-function snapshotForHistory(state: AppState): NavHistoryEntry {
+function snapshotForHistory(
+  state: AppState,
+  screenFocus: Record<string, ScreenFocusState>,
+  sections: SectionsState
+): NavHistoryEntry {
   return {
     itemId: state.itemId,
     itemPreview: state.itemPreview,
@@ -153,7 +166,9 @@ function snapshotForHistory(state: AppState): NavHistoryEntry {
     selectedMenuId: state.selectedMenuId,
     searchState: state.searchState,
     categoryGenreId: state.categoryGenreId,
-    categoryFilters: state.categoryFilters
+    categoryFilters: state.categoryFilters,
+    screenFocus,
+    sections
   }
 }
 
@@ -193,8 +208,7 @@ export function App() {
   stateRef.current = state
   /** Last focus position per screen; see handleFocusChange. */
   const screenFocusRef = useRef(state.screenFocus)
-  /** Where the user is inside the open section; read when it remounts after the player. */
-  const sectionStateRef = useRef<{ bookmarks?: BookmarksPosition; collections?: CollectionsState; history?: HistoryScreenState }>({})
+  const sectionStateRef = useRef<SectionsState>({})
   const playRequestRef = useRef<symbol | null>(null)
   const translationsRef = useRef(t)
   translationsRef.current = t
@@ -269,7 +283,26 @@ export function App() {
 
   const handleLogout = useCallback(() => {
     clearTokens()
-    setState(prev => ({ ...prev, authenticated: false, itemId: null, selectedMenuId: 'home' }))
+    playRequestRef.current = null
+    screenFocusRef.current = {}
+    sectionStateRef.current = {}
+    setState(prev => ({
+      ...prev,
+      authenticated: false,
+      selectedMenuId: 'home',
+      menuFocusIndex: 0,
+      focusArea: 'content',
+      itemId: null,
+      itemPreview: null,
+      itemStack: [],
+      navHistory: [],
+      returnToItemId: null,
+      player: null,
+      playerPreparing: false,
+      searchState: null,
+      categoryGenreId: null,
+      categoryFilters: null
+    }))
   }, [])
 
   useEffect(() => {
@@ -334,9 +367,13 @@ export function App() {
 
   const handleSelectGenre = useCallback((genreId: number, itemType: string) => {
     const categoryId = ITEM_TYPE_TO_CATEGORY[itemType] || 'movies'
+    const screenFocus = screenFocusRef.current
+    const sections = sectionStateRef.current
+    screenFocusRef.current = { ...screenFocus, [categoryId]: { row: 0, col: 0 } }
+    sectionStateRef.current = {}
     setState(prev => ({
       ...prev,
-      navHistory: [...prev.navHistory, snapshotForHistory(prev)],
+      navHistory: [...prev.navHistory, snapshotForHistory(prev, screenFocus, sections)],
       itemId: null,
       itemPreview: null,
       itemStack: [],
@@ -348,7 +385,6 @@ export function App() {
       searchState: null,
       focusArea: 'content'
     }))
-    screenFocusRef.current = { ...screenFocusRef.current, [categoryId]: { row: 0, col: 0 } }
   }, [])
 
   const handleCategoryFiltersChange = useCallback((filters: CategoryFilters) => {
@@ -376,12 +412,16 @@ export function App() {
   }, [])
 
   const pushPersonSearch = useCallback((name: string, field: 'actor' | 'director') => {
+    const screenFocus = screenFocusRef.current
+    const sections = sectionStateRef.current
+    screenFocusRef.current = { ...screenFocus, search: { row: 0, col: 0 } }
+    sectionStateRef.current = {}
     setState(prev => {
       // Only push when leaving a real screen (item or an earlier search).
       const shouldPush = prev.itemId != null || prev.searchState != null
       return {
         ...prev,
-        navHistory: shouldPush ? [...prev.navHistory, snapshotForHistory(prev)] : prev.navHistory,
+        navHistory: shouldPush ? [...prev.navHistory, snapshotForHistory(prev, screenFocus, sections)] : prev.navHistory,
         itemId: null,
         itemPreview: null,
         itemStack: [],
@@ -405,6 +445,12 @@ export function App() {
   }, [pushPersonSearch])
 
   const handleBackFromSearch = useCallback(() => {
+    const { navHistory: entries } = stateRef.current
+    const entry = entries[entries.length - 1]
+    if (entry) {
+      screenFocusRef.current = entry.screenFocus
+      sectionStateRef.current = entry.sections
+    }
     setState(prev => {
       if (prev.navHistory.length === 0) {
         return {
@@ -714,6 +760,10 @@ export function App() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (state.focusArea === 'menu') {
+        if (event.repeat && (event.keyCode === KEY_CODES.ENTER || event.keyCode === KEY_CODES.BACK)) {
+          event.preventDefault()
+          return
+        }
         const move = (direction: MenuDirection) => {
           setState(prev => {
             const next = moveMenuFocus(prev.menuFocusIndex, direction)
@@ -825,6 +875,7 @@ export function App() {
           onBack={handleClosePlayer}
           onTimeUpdate={handleTimeUpdate}
         />
+        {state.notice && <div class="ui-toast" role="alert">{state.notice}</div>}
         {state.playerPreparing && (
           <div class="player-preparing-overlay" role="status" aria-live="polite">
             <LoadingState size="lg" message={t.loading} className="loading-container-fullheight" />

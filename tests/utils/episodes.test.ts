@@ -42,6 +42,27 @@ describe('getContinueAction', () => {
     expect(getContinueAction(seasons)).toEqual({ kind: 'continue', season: 1, episode: 2 })
   })
 
+  it('prefers the episode in progress over skipped earlier ones', () => {
+    const seasons: Season[] = [
+      { number: 1, episodes: [episode(1, 1), episode(2, 2)] },
+      { number: 2, episodes: [episode(3, 1), episode(4, 2, { status: 0, time: 1500 }), episode(5, 3)] }
+    ]
+    expect(getContinueAction(seasons)).toEqual({ kind: 'continue', season: 2, episode: 2 })
+  })
+
+  it('goes on after the last watched episode, not back to one left halfway before it', () => {
+    const seasons: Season[] = [{
+      number: 1,
+      episodes: [episode(1, 1, { status: 0, time: 90 }), episode(2, 2, { status: 1 }), episode(3, 3)]
+    }]
+    expect(getContinueAction(seasons)).toEqual({ kind: 'continue', season: 1, episode: 3 })
+  })
+
+  it('returns to a skipped episode when nothing is left after the last watched one', () => {
+    const seasons: Season[] = [{ number: 1, episodes: [episode(1, 1), episode(2, 2, { status: 1 })] }]
+    expect(getContinueAction(seasons)).toEqual({ kind: 'continue', season: 1, episode: 1 })
+  })
+
   it('treats watched=1 as finished', () => {
     const seasons: Season[] = [
       {

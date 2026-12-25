@@ -316,6 +316,24 @@ describe('CategoryScreen', () => {
       expect(onFocusChange).not.toHaveBeenCalledWith(0)
     })
 
+    it('keeps the pages before a failed one and asks for three at most at once', async () => {
+      serve(480)
+      const answer = vi.mocked(kinopub.getItems).getMockImplementation()!
+      let running = 0
+      let most = 0
+      vi.mocked(kinopub.getItems).mockImplementation(async params => {
+        most = Math.max(most, ++running)
+        await Promise.resolve()
+        running -= 1
+        if (params?.page === 6) throw new Error('offline')
+        return answer(params)
+      })
+      renderWithI18n(<CategoryScreen {...mockProps} initialFocusIndex={400} />)
+
+      await waitFor(() => expect(focusedTitle()).toBe('Movie 239'))
+      expect(most).toBe(3)
+    })
+
     it('restores to the last title when the list became shorter', async () => {
       serve(5)
       await renderReady({ initialFocusIndex: 100 })

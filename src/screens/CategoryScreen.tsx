@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'preact/hooks'
-import { getItems, getWatching, getGenres, getCountries, MovieItem, ItemsParams, Genre, Country } from '../api/kinopub'
+import { getItems, getWatching, getGenres, getCountries, MovieItem, ItemsParams, ItemsResponse, Genre, Country } from '../api/kinopub'
 import { MovieCard } from '../components/MovieCard'
 import { GridScreen } from '../components/GridScreen'
 import { GridMessage } from '../components/GridStates'
@@ -59,6 +59,7 @@ const CATEGORY_PARAMS: Record<string, ItemsParams> = {
 }
 
 const ITEMS_PER_PAGE = 48
+const RESTORE_CONCURRENCY = 3
 const CURRENT_YEAR = new Date().getFullYear()
 const YEAR_OPTIONS = Array.from({ length: CURRENT_YEAR - 1969 }, (_, i) => CURRENT_YEAR - i)
 const RATING_OPTIONS = [6, 7, 8] as const
@@ -197,8 +198,11 @@ export function CategoryScreen({
     return () => { current = false }
   }, [baseParams])
 
+  /** Retry after an error still returns to the title the user came back for. */
+  const wantedIndexRef = useRef(0)
   const loadList = useCallback(async (restoreIndex: number) => {
     const request = ++requestRef.current
+    wantedIndexRef.current = restoreIndex
     pagesRef.current = { loaded: 0, total: 0, busy: false }
     setStatus('loading')
     setMore('idle')
@@ -212,16 +216,25 @@ export function CategoryScreen({
       if (baseParams) {
         const params = buildItemsParams(baseParams, filters, supportsFinished)
         const first = await getItems({ ...params, page: 1 })
-        // Coming back from the player: reload every page up to the title
-        // the user left from (normally all of them are still cached).
+        // Coming back from the player: reload the pages up to the title the user
+        // left from (normally still cached), a few at a time. Whatever loaded
+        // before a failure is kept; the rest comes by scrolling.
         const pages = Math.max(1, Math.min(Math.floor(restoreIndex / ITEMS_PER_PAGE) + 1, first.pagination.total))
-        const rest = await Promise.all(
-          Array.from({ length: pages - 1 }, (_, i) => getItems({ ...params, page: i + 2 }))
-        )
+        const rest: ItemsResponse[] = []
+        while (rest.length < pages - 1 && request === requestRef.current) {
+          const batch = await Promise.all(
+            Array.from({ length: Math.min(RESTORE_CONCURRENCY, pages - 1 - rest.length) }, (_, i) => (
+              getItems({ ...params, page: rest.length + i + 2 }).catch(() => null)
+            ))
+          )
+          const failedAt = batch.indexOf(null)
+          rest.push(...(failedAt < 0 ? batch : batch.slice(0, failedAt)) as ItemsResponse[])
+          if (failedAt >= 0) break
+        }
         if (request !== requestRef.current) return
         list = rest.reduce((acc, next) => appendUnique(acc, next.items), appendUnique([], first.items))
         count = first.pagination.totalItems
-        pagesRef.current = { loaded: pages, total: first.pagination.total, busy: false }
+        pagesRef.current = { loaded: rest.length + 1, total: first.pagination.total, busy: false }
       } else if (categoryId === 'watching') {
         list = await getWatching({ enrich: false })
         if (request !== requestRef.current) return
@@ -383,7 +396,7 @@ export function CategoryScreen({
   const isEmpty = status === 'ready' && items.length === 0
   const runMessageAction = () => {
     if (isEmpty && narrowed) resetFilters()
-    else void loadList(0)
+    else void loadList(wantedIndexRef.current)
   }
 
   const moveFocus = (index: number) => {

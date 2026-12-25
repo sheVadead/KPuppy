@@ -84,9 +84,10 @@ export type ContinueAction =
   | { kind: 'completed' }
 
 /**
- * Primary CTA for a series card:
+ * Primary CTA for a series card, also what "Continue watching" plays at once:
  * - start → nothing watched yet
- * - continue → first unfinished episode
+ * - continue → the last episode the viewer touched if it is unfinished, else the
+ *   next unfinished one after it; episodes skipped earlier come only at the end
  * - completed → every episode finished
  */
 export function getContinueAction(
@@ -94,29 +95,30 @@ export function getContinueAction(
 ): ContinueAction | null {
   if (!seasons || seasons.length === 0) return null
 
-  const orderedSeasons = seasons.slice().sort((a, b) => a.number - b.number)
-  let hasProgress = false
   let firstUnfinished: EpisodeNavigationTarget | null = null
+  /** First unfinished episode at or after the last touched one. */
+  let current: EpisodeNavigationTarget | null = null
+  let hasProgress = false
 
-  for (const season of orderedSeasons) {
+  for (const season of seasons.slice().sort((a, b) => a.number - b.number)) {
     const seasonWatched = isFinished(season.watching?.status)
     if (seasonWatched) hasProgress = true
-    const orderedEpisodes = season.episodes.slice().sort((a, b) => a.number - b.number)
-    for (const episode of orderedEpisodes) {
-      if (episodeHasProgress(episode) || seasonWatched) hasProgress = true
-      if (!isEpisodeFinished(episode, seasonWatched) && !firstUnfinished) {
-        firstUnfinished = { season: season.number, episode: episode.number }
+    for (const episode of season.episodes.slice().sort((a, b) => a.number - b.number)) {
+      const target = { season: season.number, episode: episode.number }
+      const finished = isEpisodeFinished(episode, seasonWatched)
+      if (seasonWatched || episodeHasProgress(episode)) {
+        hasProgress = true
+        current = finished ? null : target
+      } else if (!finished && !current) {
+        current = target
       }
+      if (!finished && !firstUnfinished) firstUnfinished = target
     }
   }
 
-  if (!firstUnfinished) return { kind: 'completed' }
-
-  if (!hasProgress) {
-    return { kind: 'start', season: firstUnfinished.season, episode: firstUnfinished.episode }
-  }
-
-  return { kind: 'continue', season: firstUnfinished.season, episode: firstUnfinished.episode }
+  const target = current || firstUnfinished
+  if (!target) return { kind: 'completed' }
+  return { kind: hasProgress ? 'continue' : 'start', season: target.season, episode: target.episode }
 }
 
 /**

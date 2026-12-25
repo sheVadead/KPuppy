@@ -8,6 +8,23 @@
     <title>KPuppy</title>
     <script>
       try { globalThis; } catch(e) { window.globalThis = window; }
+      // Chrome 53 (webOS 4): the bundle's object-spread helper and libraries need these.
+      (function (o) {
+        var keys = function (x) { return Object.keys(Object(x)); };
+        if (!o.values) o.values = function (x) { return keys(x).map(function (k) { return x[k]; }); };
+        if (!o.entries) o.entries = function (x) { return keys(x).map(function (k) { return [k, x[k]]; }); };
+        if (!o.getOwnPropertyDescriptors) o.getOwnPropertyDescriptors = function (x) {
+          return Reflect.ownKeys(x).reduce(function (all, k) {
+            all[k] = Object.getOwnPropertyDescriptor(x, k);
+            return all;
+          }, {});
+        };
+        if (!String.prototype.padStart) String.prototype.padStart = function (length, fill) {
+          var text = String(this);
+          while (text.length < length) text = (fill || ' ') + text;
+          return text;
+        };
+      })(Object);
     </script>
   </head>
   <body>

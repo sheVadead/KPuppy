@@ -55,9 +55,9 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 891 passing (v0.2.0) | `npm run test:run` |
-| Production bundle | 730.7 kB (v0.2.0; about 86 kB of it are fonts) | Vite build output |
-| Production bundle, gzip | 264.6 kB (v0.2.0) | Vite build output |
+| Automated tests | 900 passing (v0.2.0) | `npm run test:run` |
+| Production bundle | 732.9 kB (v0.2.0; about 86 kB of it are fonts) | Vite build output |
+| Production bundle, gzip | 265.2 kB (v0.2.0) | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
 | Continue Watching metadata concurrency | maximum 3 | worker pool in `enrichMovieItemsMeta` |
 | Player time UI updates | maximum 1 per displayed second | integer-second guard |
@@ -89,6 +89,8 @@ software rendering, mocked API, 6x CPU throttle.
 | Episodes | Windowed shelf on the title page (closes P0 item 4) | 30 seasons x 120 episodes: at most 12 cards mounted |
 | Subtitles | One 100 ms timer for both tracks, only while a loaded track is on; binary search over a prebuilt timeline | No player re-render |
 | Key seeking | The target moves first; the stream seeks once, on release or after a pause | One seek per hold |
+| API cache | Least recently used entries are dropped: 60 full titles, 400 entries in all, since details now load for every title focus rests on | Unit test |
+| Catalogue restore after playback | Pages up to the title load 3 at a time; pages before a failure are kept | 9 requests, 7 -> 3 parallel in the mock |
 | My Cinema ticket | One canvas of about 800x520, loaded after 300 ms | Request limits unchanged |
 
 Against v0.1.16, holding Right on Home drops no frames in either version.
@@ -263,9 +265,9 @@ based on likely TV impact.
 4. **Tokens are parsed from localStorage in API paths.** Consider an in-memory,
    write-through token cache if profiling shows meaningful synchronous storage
    cost during home fan-out.
-5. **The API cache is unbounded and uses substring invalidation.** Consider an
-   LRU/size cap plus exact-key or explicit-prefix invalidation. Preserve
-   in-flight deduplication and current navigation behavior.
+5. **The API cache uses substring invalidation.** The size cap landed in v0.2.0.
+   Consider exact-key or explicit-prefix invalidation. Preserve in-flight
+   deduplication and current navigation behavior.
 6. **hls.js runs on the main thread with 40-second buffers.** Measure buffering,
    memory, and dropped frames on weak TVs before changing buffer sizes. Network
    stability may be more important than lower memory use.

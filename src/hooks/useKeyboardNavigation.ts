@@ -36,6 +36,8 @@ export interface KeyboardHandlers {
   onBlue?: () => void
 }
 
+const ARROW_KEYS = new Set<number>([KEY_CODES.LEFT, KEY_CODES.UP, KEY_CODES.RIGHT, KEY_CODES.DOWN])
+
 function isTextEditingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName
@@ -56,6 +58,13 @@ export function useKeyboardNavigation(
       if (event.keyCode === KEY_CODES.BACKSPACE || event.keyCode === KEY_CODES.ENTER) {
         return
       }
+    }
+
+    // Holding a key repeats movement only. A held OK would mark, delete or open
+    // one title after another; a held Back would leave the app.
+    if (event.repeat && !ARROW_KEYS.has(event.keyCode)) {
+      event.preventDefault()
+      return
     }
 
     switch (event.keyCode) {
