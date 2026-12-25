@@ -237,6 +237,14 @@ export interface Translations {
   // area:home
 
   // area:item
+  itemMore: string
+  itemResumeFrom: string
+  itemBookmark: string
+  itemWatched: string
+  itemMinutesLeft: string
+  itemNoFolders: string
+  itemClose: string
+  itemMorePeople: string
 
   // area:player
   subtitlesMain: string
@@ -481,6 +489,14 @@ const en: Translations = {
   // area:home
 
   // area:item
+  itemMore: 'More',
+  itemResumeFrom: 'from {time}',
+  itemBookmark: 'Add to Bookmarks',
+  itemWatched: 'watched',
+  itemMinutesLeft: '{n} min left',
+  itemNoFolders: 'You have no bookmark folders yet. Create one in the Bookmarks section.',
+  itemClose: 'Close',
+  itemMorePeople: 'More',
 
   // area:player
   subtitlesMain: 'Main',
@@ -725,6 +741,14 @@ const ru: Translations = {
   // area:home
 
   // area:item
+  itemMore: 'Подробнее',
+  itemResumeFrom: 'с {time}',
+  itemBookmark: 'В закладки',
+  itemWatched: 'просмотрено',
+  itemMinutesLeft: 'осталось {n} мин',
+  itemNoFolders: 'Папок пока нет. Создайте первую в разделе «Закладки».',
+  itemClose: 'Закрыть',
+  itemMorePeople: 'Ещё',
 
   // area:player
   subtitlesMain: 'Главные',
@@ -969,6 +993,14 @@ const de: Translations = {
   // area:home
 
   // area:item
+  itemMore: 'Mehr',
+  itemResumeFrom: 'ab {time}',
+  itemBookmark: 'Merken',
+  itemWatched: 'gesehen',
+  itemMinutesLeft: 'noch {n} Min.',
+  itemNoFolders: 'Noch keine Ordner. Erstelle den ersten im Bereich „Lesezeichen“.',
+  itemClose: 'Schließen',
+  itemMorePeople: 'Weitere',
 
   // area:player
   subtitlesMain: 'Haupt',
@@ -1213,6 +1245,14 @@ const uk: Translations = {
   // area:home
 
   // area:item
+  itemMore: 'Докладніше',
+  itemResumeFrom: 'з {time}',
+  itemBookmark: 'До закладок',
+  itemWatched: 'переглянуто',
+  itemMinutesLeft: 'залишилося {n} хв',
+  itemNoFolders: 'Тек поки немає. Створіть першу в розділі «Закладки».',
+  itemClose: 'Закрити',
+  itemMorePeople: 'Ще',
 
   // area:player
   subtitlesMain: 'Головні',

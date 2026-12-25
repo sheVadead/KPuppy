@@ -100,7 +100,6 @@ export function isAuthenticated(): boolean {
 
 export interface ReturnToState {
   itemId: number | null
-  seriesId: number | null
   selectedMenuId: string
   screenFocus?: Record<string, { row: number; col: number }>
 }
@@ -114,7 +113,9 @@ export function getReturnTo(): ReturnToState | null {
   if (!data) return null
 
   try {
-    return JSON.parse(data) as ReturnToState
+    const state = JSON.parse(data) as ReturnToState & { seriesId?: number | null }
+    // Versions up to 0.1.16 had a separate seasons screen.
+    return { ...state, itemId: state.itemId ?? state.seriesId ?? null }
   } catch {
     return null
   }

@@ -104,34 +104,6 @@
   color: #ff9a92;
 }
 
-/* Colour key: a chip in the key's colour with the dots embossed on the remote. */
-.key-dots {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  min-width: 26px;
-  height: 22px;
-  margin-right: 12px;
-  padding: 0 5px;
-  border-radius: 11px;
-}
-
-.key-dots-red { background: var(--remote-red); }
-.key-dots-green { background: var(--remote-green); }
-.key-dots-yellow { background: var(--remote-yellow); }
-.key-dots-blue { background: var(--remote-blue); }
-
-.key-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #0d1513;
-}
-
-.key-dot + .key-dot {
-  margin-left: 4px;
-}
 
 /* 20px cell margins + the 2px card border: posters start at the text margin. */
 .section-grid {

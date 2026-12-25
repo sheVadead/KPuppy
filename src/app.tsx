@@ -11,7 +11,6 @@ import { HistoryScreen } from './screens/HistoryScreen'
 import { LiveTVScreen } from './screens/LiveTVScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { UserScreen } from './screens/UserScreen'
-import { SeasonsScreen } from './screens/SeasonsScreen'
 import { NewEpisodesScreen } from './screens/NewEpisodesScreen'
 import { PlayerScreen } from './screens/PlayerScreen'
 import { RemoteDebugOverlay } from './components/RemoteDebugOverlay'
@@ -89,12 +88,10 @@ interface AppState {
   itemPreview: MovieItem | null
   /** Titles opened one from another ("similar"); Back returns through them. */
   itemStack: ItemStackEntry[]
-  seriesId: number | null
   focusArea: FocusArea
   menuFocusIndex: number
   screenFocus: Record<string, ScreenFocusState>
   returnToItemId: number | null
-  returnToSeriesId: number | null
   player: PlayerState | null
   playerPreparing: boolean
   /** Short message at the bottom of the screen; hides itself. */
@@ -143,10 +140,8 @@ function applyReturnTo(state: AppState, saved: ReturnToState): AppState {
     selectedMenuId,
     menuFocusIndex: getMenuIndexById(selectedMenuId),
     itemId: saved.itemId,
-    seriesId: saved.seriesId,
     screenFocus: saved.screenFocus || state.screenFocus,
-    returnToItemId: null,
-    returnToSeriesId: null
+    returnToItemId: null
   }
 }
 
@@ -171,12 +166,10 @@ export function App() {
       itemId: null,
       itemPreview: null,
       itemStack: [],
-      seriesId: null,
       focusArea: 'content',
       menuFocusIndex: 0,
       screenFocus: {},
       returnToItemId: null,
-      returnToSeriesId: null,
       player: null,
       playerPreparing: false,
       notice: null,
@@ -276,7 +269,7 @@ export function App() {
 
   const handleLogout = useCallback(() => {
     clearTokens()
-    setState(prev => ({ ...prev, authenticated: false, itemId: null, seriesId: null, selectedMenuId: 'home' }))
+    setState(prev => ({ ...prev, authenticated: false, itemId: null, selectedMenuId: 'home' }))
   }, [])
 
   useEffect(() => {
@@ -305,18 +298,9 @@ export function App() {
         itemId: previous ? previous.itemId : null,
         itemPreview: previous ? previous.itemPreview : null,
         itemStack: prev.itemStack.slice(0, -1),
-        seriesId: null,
         focusArea: 'content'
       }
     })
-  }, [])
-
-  const handleSelectSeries = useCallback((seriesId: number) => {
-    setState(prev => ({ ...prev, seriesId, itemId: null, focusArea: 'content' }))
-  }, [])
-
-  const handleBackFromSeries = useCallback(() => {
-    setState(prev => ({ ...prev, itemId: prev.seriesId, seriesId: null, focusArea: 'content' }))
   }, [])
 
   const handleFocusChange = useCallback((screenId: string, row: number, col: number) => {
@@ -340,7 +324,6 @@ export function App() {
       itemId: null,
       itemPreview: null,
       itemStack: [],
-      seriesId: null,
       // Drop search/category filters when leaving that section via the menu.
       searchState: menuId === 'search' ? prev.searchState : null,
       navHistory: [],
@@ -357,7 +340,6 @@ export function App() {
       itemId: null,
       itemPreview: null,
       itemStack: [],
-      seriesId: null,
       selectedMenuId: categoryId,
       menuFocusIndex: getMenuIndexById(categoryId),
       categoryGenreId: genreId,
@@ -399,7 +381,6 @@ export function App() {
         itemId: null,
         itemPreview: null,
         itemStack: [],
-        seriesId: null,
         selectedMenuId: 'search',
         menuFocusIndex: getMenuIndexById('search'),
         searchState: { ...DEFAULT_SEARCH_STATE, query: name, field },
@@ -430,7 +411,6 @@ export function App() {
           itemId: null,
           itemPreview: null,
           itemStack: [],
-          seriesId: null,
           searchState: null,
           navHistory: [],
           categoryGenreId: null,
@@ -447,7 +427,6 @@ export function App() {
         itemId: target.itemId,
         itemPreview: target.itemPreview,
         itemStack: target.itemStack,
-        seriesId: null,
         searchState: target.searchState,
         // Remount search when restoring a previous query from the stack.
         searchInstance: target.selectedMenuId === 'search'
@@ -645,12 +624,11 @@ export function App() {
           }
         }))
       } else {
-        const { itemId: currentItemId, seriesId, selectedMenuId } = stateRef.current
-        saveReturnTo({ itemId: currentItemId, seriesId, selectedMenuId, screenFocus: screenFocusRef.current })
+        const { itemId: currentItemId, selectedMenuId } = stateRef.current
+        saveReturnTo({ itemId: currentItemId, selectedMenuId, screenFocus: screenFocusRef.current })
         setState(prev => ({
           ...prev,
-          returnToItemId: prev.itemId,
-          returnToSeriesId: prev.seriesId
+          returnToItemId: prev.itemId
         }))
         await launchNativePlayer({
           fullPath: streamUrl,
@@ -711,13 +689,11 @@ export function App() {
           if (savedReturnTo) {
             return applyReturnTo(prev, savedReturnTo)
           }
-          if (prev.returnToItemId !== null || prev.returnToSeriesId !== null) {
+          if (prev.returnToItemId !== null) {
             return {
               ...prev,
               itemId: prev.returnToItemId,
-              seriesId: prev.returnToSeriesId,
-              returnToItemId: null,
-              returnToSeriesId: null
+              returnToItemId: null
             }
           }
           return prev
@@ -768,9 +744,7 @@ export function App() {
           }
 
           case KEY_CODES.BACK:
-            if (state.seriesId) {
-              handleBackFromSeries()
-            } else if (state.itemId) {
+            if (state.itemId) {
               handleBackFromItem()
             } else {
               platformBack()
@@ -783,7 +757,7 @@ export function App() {
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [state.authenticated, state.focusArea, state.menuFocusIndex, state.itemId, state.seriesId, handleMenuSelect, handleBackFromItem, handleBackFromSeries])
+  }, [state.authenticated, state.focusArea, state.menuFocusIndex, state.itemId, handleMenuSelect, handleBackFromItem])
 
   useEffect(() => {
     if (!state.playerPreparing || state.player) return
@@ -858,7 +832,7 @@ export function App() {
 
   const isContentActive = !state.playerPreparing && state.focusArea === 'content'
   const isMenuFocused = !state.playerPreparing && state.focusArea === 'menu'
-  const overlayOpen = Boolean(state.itemId || state.seriesId)
+  const overlayOpen = Boolean(state.itemId)
   const baseActive = isContentActive && !overlayOpen
 
   const renderBaseScreen = () => {
@@ -994,20 +968,6 @@ export function App() {
   }
 
   const renderOverlay = () => {
-    if (state.seriesId) {
-      return (
-        <div class="screen-overlay">
-          <SeasonsScreen
-            itemId={state.seriesId}
-            onBack={handleBackFromSeries}
-            onPlay={handlePlay}
-            onNavigateToMenu={handleNavigateToMenu}
-            isActive={isContentActive}
-          />
-        </div>
-      )
-    }
-
     if (state.itemId) {
       return (
         <div class="screen-overlay">
@@ -1017,7 +977,6 @@ export function App() {
             onBack={handleBackFromItem}
             onPlay={handlePlay}
             onPlayTrailer={handlePlayTrailer}
-            onSelectSeries={handleSelectSeries}
             onSelectItem={handleSelectItem}
             onSelectGenre={handleSelectGenre}
             onSelectActor={handleSelectActor}

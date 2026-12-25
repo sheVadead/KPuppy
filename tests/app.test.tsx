@@ -405,7 +405,6 @@ describe('App Navigation', () => {
 
       vi.mocked(storage.getReturnTo).mockReturnValueOnce({
         itemId: 1,
-        seriesId: null,
         selectedMenuId: 'movies',
         screenFocus: {}
       })
@@ -526,7 +525,6 @@ describe('App Navigation', () => {
       })
       vi.mocked(storage.getReturnTo).mockReturnValue({
         itemId: 123,
-        seriesId: null,
         selectedMenuId: 'movies',
         screenFocus: {}
       })

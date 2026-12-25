@@ -6,84 +6,77 @@ import { summarizeSubtitleTracks } from '../utils/subtitles'
 interface ItemDetailsProps {
   className?: string
   maxActors?: number
+  maxAudios?: number
   countries?: string
   directors?: Person[]
   actors?: Person[]
   audios?: Audio[]
   subtitles?: Subtitle[]
-  focusedActorIndex?: number | null
-  onHoverActor?: (index: number) => void
+  /** Pointer shortcuts; the remote reaches people on the "More" page. */
   onSelectActor?: (name: string) => void
   onSelectDirector?: (name: string) => void
 }
 
+/** Labelled facts about a title. */
 export function ItemDetails({
   className,
   maxActors,
+  maxAudios = 6,
   countries,
   directors,
   actors,
   audios = [],
   subtitles = [],
-  focusedActorIndex = null,
-  onHoverActor,
   onSelectActor,
   onSelectDirector
 }: ItemDetailsProps) {
   const { t } = useI18n()
   const visibleActors = maxActors === undefined ? (actors || []) : (actors?.slice(0, maxActors) || [])
   const visibleDirectors = directors?.slice(0, 3) || []
-  const visibleAudios = audios.slice(0, 6)
+  const visibleAudios = audios.slice(0, maxAudios)
 
   return (
     <div class={`item-details-content ${className || ''}`}>
       {(countries || visibleDirectors.length > 0) && (
-        <div class="item-detail-topline">
+        <div class="item-detail item-detail-topline">
           {countries && (
-            <p class="item-detail item-detail-country">
+            <span class="item-detail-country">
               <span class="item-detail-label">{t.country}:</span>
               <span class="item-detail-value">{countries}</span>
-            </p>
+            </span>
           )}
           {visibleDirectors.length > 0 && (
-            <div class="item-detail item-detail-inline item-detail-director">
+            <span class="item-detail-director">
               <span class="item-detail-label">{t.director}:</span>
-              <div class="item-cast-list">
-                {visibleDirectors.map((director) => (
-                  <button
-                    key={`dir-${director.id}-${director.name}`}
-                    type="button"
-                    class="item-person-chip"
-                    onClick={() => onSelectDirector?.(director.name)}
-                  >
-                    {director.name}
-                  </button>
-                ))}
-              </div>
-            </div>
+              {visibleDirectors.map(director => (
+                <span
+                  key={`${director.id}-${director.name}`}
+                  class="item-detail-name"
+                  onClick={() => onSelectDirector?.(director.name)}
+                >
+                  {director.name}
+                </span>
+              ))}
+            </span>
           )}
         </div>
       )}
       {visibleActors.length > 0 && (
-        <div class="item-detail item-detail-inline">
+        <div class="item-detail item-detail-cast">
           <span class="item-detail-label">{t.cast}:</span>
-          <div class="item-cast-list">
-            {visibleActors.map((actor, index) => (
-              <button
-                key={`${actor.id}-${actor.name}`}
-                type="button"
-                class={`item-person-chip ${focusedActorIndex === index ? 'focused' : ''}`}
-                onMouseEnter={() => onHoverActor?.(index)}
-                onClick={() => onSelectActor?.(actor.name)}
-              >
-                {actor.name}
-              </button>
-            ))}
-          </div>
+          {visibleActors.map(actor => (
+            <span
+              key={`${actor.id}-${actor.name}`}
+              class="item-detail-name item-person-chip"
+              onClick={() => onSelectActor?.(actor.name)}
+            >
+              {actor.name}
+            </span>
+          ))}
         </div>
       )}
       {visibleAudios.length > 0 && (
-        <div class="item-detail item-detail-block">
+        <div class="item-detail item-detail-audios">
           <span class="item-detail-label">{t.audio}:</span>
           <div class="item-detail-list">
             {visibleAudios.map((audio, index) => (
@@ -98,10 +91,10 @@ export function ItemDetails({
         </div>
       )}
       {subtitles.length > 0 && (
-        <p class="item-detail">
+        <div class="item-detail">
           <span class="item-detail-label">{t.subtitles}:</span>
           <span class="item-detail-value">{summarizeSubtitleTracks(subtitles)}</span>
-        </p>
+        </div>
       )}
     </div>
   )

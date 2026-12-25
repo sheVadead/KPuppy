@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact'
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/preact'
 import { h } from 'preact'
 import { ItemScreen } from '../../src/screens/ItemScreen'
 import { I18nProvider } from '../../src/i18n/context'
 import * as kinopub from '../../src/api/kinopub'
 import { loadSpiritItems } from '../../src/api/spiritSimilar'
 import * as storage from '../../src/storage'
+import { clearItemReturns } from '../../src/utils/itemReturn'
 
 vi.mock('../../src/api/kinopub', () => ({
   getItem: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock('../../src/api/kinopub', () => ({
   removeFromBookmark: vi.fn(),
   toggleWatchlist: vi.fn(),
   isItemInWatchlist: vi.fn(),
+  toggleWatched: vi.fn(),
 }))
 
 vi.mock('../../src/api/spiritSimilar', () => ({
@@ -25,6 +27,7 @@ vi.mock('../../src/api/spiritSimilar', () => ({
 
 vi.mock('../../src/storage', () => ({
   getLocalSettings: vi.fn(() => ({ defaultQuality: 'auto', playerType: 'native', language: 'en' })),
+  getLocalPlaybackProgress: vi.fn(() => 0),
 }))
 
 function renderWithI18n(component: preact.ComponentChild) {
@@ -88,7 +91,6 @@ describe('ItemScreen', () => {
     onBack: vi.fn(),
     onPlay: vi.fn(),
     onPlayTrailer: vi.fn(),
-    onSelectSeries: vi.fn(),
     onSelectItem: vi.fn(),
     onNavigateToMenu: vi.fn(),
     isActive: true,
@@ -96,6 +98,8 @@ describe('ItemScreen', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    clearItemReturns()
+    vi.mocked(kinopub.toggleWatched).mockResolvedValue(undefined)
     // jsdom never loads images; the banner pre-decoder needs onload to fire.
     vi.stubGlobal('Image', class {
       onload: (() => void) | null = null
@@ -476,7 +480,7 @@ describe('ItemScreen', () => {
       expect(mockProps.onPlay).toHaveBeenCalledWith(2, 2, 5, expect.any(Object))
     })
 
-    it('opens seasons when all episodes are watched', async () => {
+    it('moves to the episodes when all of them are watched', async () => {
       vi.mocked(kinopub.getItem).mockResolvedValue({
         ...mockSeriesDetails,
         seasons: [{
@@ -494,7 +498,7 @@ describe('ItemScreen', () => {
         expect(screen.getByText('All watched')).toBeDefined()
       })
       fireEvent.click(screen.getByText('All watched'))
-      expect(mockProps.onSelectSeries).toHaveBeenCalledWith(2)
+      await waitFor(() => expect(document.querySelector('.episode-card.focused')).not.toBeNull())
       expect(mockProps.onPlay).not.toHaveBeenCalled()
     })
 
@@ -622,6 +626,345 @@ describe('ItemScreen', () => {
         expect(ratingElement?.textContent).toContain('84%')
         expect(ratingElement?.querySelector('.item-rating-icon')).not.toBeNull()
       })
+    })
+  })
+
+  const KEYS = { L: 37, U: 38, R: 39, D: 40, OK: 13, B: 461, GREEN: 404, YELLOW: 405 }
+  const press = async (keys: string) => {
+    for (const key of keys.split(' ') as (keyof typeof KEYS)[]) {
+      await act(async () => { fireEvent.keyDown(document, { keyCode: KEYS[key] }) })
+    }
+  }
+  const focusedText = () => Array.from(document.querySelectorAll('.focused')).map(el => el.textContent).join('|')
+  const focusedAction = () => document.querySelector('.ui-button.focused')?.closest('[data-action]')?.getAttribute('data-action')
+  const focusedEpisode = () => document.querySelector('.episode-card.focused .episode-title')?.textContent
+  const focusedPill = () => document.querySelector('.ui-pill.focused')?.textContent
+  const isMoreOpen = () => document.querySelector('.item-details-page')?.getAttribute('aria-hidden') === 'false'
+
+  const files = (...qualities: string[]) => qualities.map(quality => ({ quality, url: { hls: `${quality}.m3u8` } }))
+  const makeSeries = (seasonCount: number, episodeCount: number, watchedCount = 0) => {
+    let left = watchedCount
+    return {
+      ...mockSeriesDetails,
+      videos: undefined,
+      seasons: Array.from({ length: seasonCount }, (_, s) => ({
+        number: s + 1,
+        episodes: Array.from({ length: episodeCount }, (_, e) => {
+          const watched = left-- > 0 ? 1 : 0
+          return {
+            id: (s + 1) * 1000 + e,
+            number: e + 1,
+            title: `S${s + 1}E${e + 1}`,
+            files: files('2160p', '1080p'),
+            audios: [],
+            subtitles: [],
+            duration: 3000,
+            watched,
+            watching: { status: watched ? 1 : -1, time: 0 }
+          }
+        })
+      }))
+    }
+  }
+  const seriesPreview = {
+    id: 2, title: 'Test Series', type: 'serial', year: 2024, plot: '',
+    posters: { small: '', medium: '', big: '', wide: '' },
+    rating: 0, imdbRating: 0, kinopoiskRating: 0, ratingPercentage: 0, quality: 0, views: 0
+  }
+
+  async function openSeries(series: ReturnType<typeof makeSeries>) {
+    vi.mocked(kinopub.getItem).mockResolvedValue(series)
+    const view = renderWithI18n(<ItemScreen {...mockProps} itemId={2} />)
+    await waitFor(() => expect(document.querySelector('.episode-card')).not.toBeNull())
+    return view
+  }
+
+  describe('actions', () => {
+    const film = (extra = {}) => ({
+      ...mockMovieDetails,
+      videos: [{ ...mockMovieDetails.videos[0], files: files('2160p', '1080p', '720p'), duration: 7200, ...extra }]
+    })
+    async function openFilm(data = film()) {
+      vi.mocked(kinopub.getItem).mockResolvedValue(data)
+      renderWithI18n(<ItemScreen {...mockProps} />)
+      await waitFor(() => expect(document.querySelector('[data-action="quality"]')).not.toBeNull())
+    }
+
+    it('chooses the quality from a list and passes it to the player', async () => {
+      await openFilm()
+      await press('R OK')
+      expect(document.querySelector('.ui-option.checked')?.textContent).toBe('2160p')
+      await press('D D D OK')
+      expect(document.querySelector('.item-menu')).toBeNull()
+      expect(focusedAction()).toBe('quality')
+      expect(mockProps.onPlay).not.toHaveBeenCalled()
+      await press('L OK')
+      expect(mockProps.onPlay).toHaveBeenCalledWith(1, undefined, undefined, { quality: '720p' })
+    })
+
+    it('closes the list with Back and keeps the choice and the page', async () => {
+      await openFilm()
+      await press('R OK D B')
+      expect(document.querySelector('.item-menu')).toBeNull()
+      expect(document.querySelector('.item-quality-badge')?.textContent).toBe('2160p')
+      expect(mockProps.onBack).not.toHaveBeenCalled()
+      await press('B')
+      expect(mockProps.onBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows where a film resumes, also from the local snapshot', async () => {
+      vi.mocked(storage.getLocalPlaybackProgress).mockReturnValue(3725)
+      await openFilm(film({ watching: { status: 0, time: 60 } }))
+      expect(document.querySelector('[data-action="play"]')?.textContent).toBe('Continuefrom 1:02:05')
+      vi.mocked(storage.getLocalPlaybackProgress).mockReturnValue(0)
+    })
+
+    it('does nothing on Up and opens the menu on Left', async () => {
+      await openFilm()
+      await press('U')
+      expect(document.querySelector('.item-menu')).toBeNull()
+      expect(focusedAction()).toBe('play')
+      await press('L')
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('seasons and episodes', () => {
+    it('opens on the episode to continue with focus on Play', async () => {
+      await openSeries(makeSeries(3, 10, 14))
+      expect(focusedAction()).toBe('play')
+      expect(document.querySelector('.season-tab.active')?.textContent).toContain('Season 2')
+      await press('D')
+      expect(focusedPill()).toContain('Season 2')
+      await press('D')
+      expect(focusedEpisode()).toBe('S2E5')
+      await press('OK')
+      expect(mockProps.onPlay).toHaveBeenCalledWith(2, 2, 5)
+    })
+
+    it('goes up and down through every level and back one level at a time', async () => {
+      await openSeries(makeSeries(2, 5))
+      await press('D D R D')
+      expect(focusedText()).toContain('Mark as watchedEpisode 2')
+      await press('D')
+      expect(isMoreOpen()).toBe(true)
+      await press('B')
+      expect(isMoreOpen()).toBe(false)
+      expect(focusedText()).toContain('Mark as watched')
+      await press('U')
+      expect(focusedEpisode()).toBe('S1E2')
+      await press('U U')
+      expect(focusedAction()).toBe('play')
+      await press('D D B')
+      expect(focusedAction()).toBe('play')
+      expect(mockProps.onBack).not.toHaveBeenCalled()
+      await press('B')
+      expect(mockProps.onBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('remembers the episode of each season', async () => {
+      await openSeries(makeSeries(3, 5))
+      await press('D D R R U R D')
+      expect(focusedEpisode()).toBe('S2E1')
+      await press('U L D')
+      expect(focusedEpisode()).toBe('S1E3')
+    })
+
+    it('marks an episode without colour keys and with the green key', async () => {
+      await openSeries(makeSeries(1, 5))
+      await press('D R D OK')
+      expect(kinopub.toggleWatched).toHaveBeenCalledWith({ id: 2, season: 1, video: 2 })
+      expect(document.querySelector('[data-episode="2"]')?.classList.contains('watched')).toBe(true)
+      await press('U GREEN')
+      expect(kinopub.toggleWatched).toHaveBeenCalledTimes(2)
+      expect(document.querySelector('[data-episode="2"]')?.classList.contains('watched')).toBe(false)
+      expect(focusedEpisode()).toBe('S1E2')
+    })
+
+    it('takes the mark back when the server refuses', async () => {
+      vi.mocked(kinopub.toggleWatched).mockRejectedValue(new Error('down'))
+      await openSeries(makeSeries(1, 5))
+      await press('D GREEN')
+      await waitFor(() => expect(document.querySelector('.episode-card.watched')).toBeNull())
+    })
+
+    it('mounts a small window of a very long season', async () => {
+      await openSeries(makeSeries(30, 150, 20 * 150 + 70))
+      expect(document.querySelector('.season-tab.active')?.textContent).toContain('Season 21')
+      expect(document.querySelectorAll('.episode-card').length).toBeLessThanOrEqual(12)
+      await press('D D R R R')
+      expect(focusedEpisode()).toBe('S21E74')
+      expect(document.querySelectorAll('.episode-card').length).toBeLessThanOrEqual(12)
+    })
+
+    it('opens nothing on Up when a series has several qualities', async () => {
+      await openSeries(makeSeries(2, 3))
+      await press('U')
+      expect(document.querySelector('.item-menu')).toBeNull()
+      expect(document.querySelector('[data-action="quality"]')).toBeNull()
+      expect(focusedAction()).toBe('play')
+    })
+
+    it('plays the right episode when OK came before the series loaded', async () => {
+      let resolveItem!: (value: ReturnType<typeof makeSeries>) => void
+      vi.mocked(kinopub.getItem).mockImplementation(() => new Promise(resolve => { resolveItem = resolve }))
+      renderWithI18n(<ItemScreen {...mockProps} itemId={2} preview={seriesPreview} />)
+      await press('OK')
+      expect(mockProps.onPlay).not.toHaveBeenCalled()
+      await act(async () => { resolveItem(makeSeries(2, 5, 6)) })
+      await waitFor(() => expect(mockProps.onPlay).toHaveBeenCalledTimes(1))
+      expect(mockProps.onPlay).toHaveBeenCalledWith(2, 2, 2, { quality: '2160p' })
+    })
+
+    it('returns from the player to the episode it was left on', async () => {
+      const before = makeSeries(2, 5, 1)
+      const view = await openSeries(before)
+      await press('OK')
+      expect(mockProps.onPlay).toHaveBeenCalledWith(2, 1, 2, { quality: '2160p' })
+      view.unmount()
+      // The player went on to the next episode by itself.
+      const after = makeSeries(2, 5, 1)
+      after.seasons[0].episodes[1].watching = { status: 0, time: 2990 }
+      after.seasons[0].episodes[2].watching = { status: 0, time: 40 }
+      await openSeries(after)
+      await waitFor(() => expect(focusedEpisode()).toBe('S1E3'))
+    })
+
+    it('forgets the player when the page is left through the menu', async () => {
+      const first = await openSeries(makeSeries(2, 5, 1))
+      first.unmount()
+      await openSeries(makeSeries(2, 5, 1))
+      expect(focusedAction()).toBe('play')
+    })
+  })
+
+  describe('more page', () => {
+    const cast = (count: number) => Array.from({ length: count }, (_, i) => ({ id: i + 10, name: `Actor ${i + 1}` }))
+    const onSelectDirector = vi.fn()
+    const onSelectActor = vi.fn()
+    const onSelectGenre = vi.fn()
+
+    async function openMore(data: Partial<typeof mockMovieDetails> = {}) {
+      vi.mocked(kinopub.getItem).mockResolvedValue({ ...mockMovieDetails, ...data })
+      const view = renderWithI18n(
+        <ItemScreen {...mockProps} onSelectDirector={onSelectDirector} onSelectActor={onSelectActor} onSelectGenre={onSelectGenre} />
+      )
+      await waitFor(() => expect(screen.getByText('Play')).not.toBeNull())
+      await press('D')
+      return view
+    }
+
+    it('reaches directors, actors and genres with the D-pad', async () => {
+      await openMore()
+      expect(focusedPill()).toBe('Test Director')
+      await press('OK')
+      expect(onSelectDirector).toHaveBeenCalledWith('Test Director')
+      await press('R OK')
+      expect(onSelectActor).toHaveBeenCalledWith('Test Actor')
+      await press('R OK')
+      expect(onSelectGenre).toHaveBeenCalledWith(1, 'movie')
+      await press('U')
+      expect(isMoreOpen()).toBe(false)
+    })
+
+    it('unfolds a long cast', async () => {
+      await openMore({ actors: cast(40) })
+      const chips = () => document.querySelectorAll('[data-more-zone="chips"] [data-more-item]').length
+      expect(chips()).toBe(14)
+      await press('R R R R R R R R R R R R')
+      expect(focusedPill()).toBe('More 29')
+      await press('OK')
+      expect(chips()).toBe(42)
+      expect(focusedPill()).toBe('Actor 12')
+    })
+
+    it('opens the menu on Left and returns to the same card after another title', async () => {
+      const card = (id: number) => ({ ...mockMovieDetails, id, title: `Card ${id}` })
+      vi.mocked(kinopub.getSimilarItems).mockResolvedValue([card(10), card(11)])
+      const view = await openMore()
+      await waitFor(() => expect(document.querySelector('.item-similar')).not.toBeNull())
+      await press('D L')
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+      await press('R OK')
+      expect(mockProps.onSelectItem).toHaveBeenCalledWith(11, expect.objectContaining({ id: 11 }))
+      view.unmount()
+      renderWithI18n(<ItemScreen {...mockProps} />)
+      await waitFor(() => expect(document.querySelector('.movie-card.focused')?.textContent).toContain('Card 11'))
+      expect(isMoreOpen()).toBe(true)
+    })
+  })
+
+  describe('loading and errors answer the remote', () => {
+    it('goes back and opens the menu while loading', async () => {
+      vi.mocked(kinopub.getItem).mockImplementation(() => new Promise(() => {}))
+      renderWithI18n(<ItemScreen {...mockProps} />)
+      await press('L B')
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+      expect(mockProps.onBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes back, opens the menu and retries after an error', async () => {
+      vi.mocked(kinopub.getItem).mockRejectedValueOnce(new Error('API Error'))
+      renderWithI18n(<ItemScreen {...mockProps} />)
+      await waitFor(() => expect(focusedText()).toBe('Retry'))
+      await press('L B')
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+      expect(mockProps.onBack).toHaveBeenCalledTimes(1)
+      await press('OK')
+      await waitFor(() => expect(focusedAction()).toBe('play'))
+    })
+
+    it('offers a retry when only the preview is known', async () => {
+      vi.mocked(kinopub.getItem).mockRejectedValueOnce(new Error('API Error')).mockResolvedValue(makeSeries(2, 5))
+      renderWithI18n(<ItemScreen {...mockProps} itemId={2} preview={seriesPreview} />)
+      await waitFor(() => expect(focusedText()).toBe('Retry'))
+      expect(document.querySelector('[role="alert"]')).not.toBeNull()
+      await press('OK')
+      await waitFor(() => expect(document.querySelector('.episode-card')).not.toBeNull())
+      expect(mockProps.onPlay).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('bookmark folders', () => {
+    const folder = (id: number) => ({ id, title: `Folder ${id}`, count: 1, created: 0, updated: 0 })
+
+    async function openFolders() {
+      renderWithI18n(<ItemScreen {...mockProps} />)
+      await waitFor(() => expect(screen.getByText('Play')).not.toBeNull())
+      await press('YELLOW')
+    }
+
+    it('adds and removes, then closes with Back', async () => {
+      vi.mocked(kinopub.getBookmarkFolders).mockResolvedValue([folder(1), folder(2)])
+      vi.mocked(kinopub.getItemFolders).mockResolvedValue([folder(2)])
+      await openFolders()
+      await waitFor(() => expect(document.querySelectorAll('.item-folder-option')).toHaveLength(2))
+      await press('OK D OK')
+      expect(kinopub.addToBookmark).toHaveBeenCalledWith(1, 1)
+      expect(kinopub.removeFromBookmark).toHaveBeenCalledWith(1, 2)
+      expect(document.querySelector('.item-folder-option.checked')?.textContent).toBe('Folder 12')
+      await press('B')
+      expect(document.querySelector('.ui-dialog')).toBeNull()
+      expect(mockProps.onBack).not.toHaveBeenCalled()
+    })
+
+    it('explains an empty list and closes with OK', async () => {
+      vi.mocked(kinopub.getBookmarkFolders).mockResolvedValue([])
+      vi.mocked(kinopub.getItemFolders).mockResolvedValue([])
+      await openFolders()
+      await waitFor(() => expect(document.querySelector('.item-folder-empty')).not.toBeNull())
+      expect(document.querySelector('.ui-dialog .focused')?.textContent).toBe('Close')
+      await press('OK')
+      expect(document.querySelector('.ui-dialog')).toBeNull()
+    })
+
+    it('retries when the folders cannot be loaded', async () => {
+      vi.mocked(kinopub.getItemFolders).mockResolvedValue([])
+      vi.mocked(kinopub.getBookmarkFolders).mockRejectedValueOnce(new Error('down')).mockResolvedValue([folder(1)])
+      await openFolders()
+      await waitFor(() => expect(document.querySelector('.ui-dialog .focused')?.textContent).toBe('Retry'))
+      await press('OK')
+      await waitFor(() => expect(document.querySelector('.item-folder-option.focused')).not.toBeNull())
     })
   })
 })

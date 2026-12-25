@@ -1,5 +1,3 @@
-import '../styles/sections.css'
-
 const COLORS = ['red', 'green', 'yellow', 'blue'] as const
 
 /** LG Magic Remote marks its colour keys with 1 to 4 dots. */

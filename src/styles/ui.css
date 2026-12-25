@@ -204,3 +204,32 @@
   line-height: 38px;
   transform: translateX(-50%);
 }
+
+/* Mark of a remote colour key: 1 to 4 dots, as printed on the Magic Remote. */
+.key-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 26px;
+  height: 22px;
+  margin-right: 12px;
+  padding: 0 5px;
+  border-radius: 11px;
+}
+
+.key-dots-red { background: var(--remote-red); }
+.key-dots-green { background: var(--remote-green); }
+.key-dots-yellow { background: var(--remote-yellow); }
+.key-dots-blue { background: var(--remote-blue); }
+
+.key-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0d1513;
+}
+
+.key-dot + .key-dot {
+  margin-left: 4px;
+}
