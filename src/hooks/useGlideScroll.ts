@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'preact/hooks'
 
 const GLIDE_MS = 140
+const FRAME_MS = 16
 
 /**
  * Moves a vertical scroller to a position with a short ease-out. Same rules as
@@ -31,8 +32,10 @@ export function useGlideScroll(): (container: HTMLElement, position: number, sna
       container.removeEventListener('wheel', stop)
       stopRef.current = null
     }
-    const startTime = performance.now()
+    // Frame timestamps only: another clock may run with an offset to them.
+    let startTime = -1
     const step = (timestamp: number) => {
+      if (startTime < 0) startTime = timestamp - FRAME_MS
       const progress = Math.min(1, Math.max(0, timestamp - startTime) / GLIDE_MS)
       if (progress >= 1) {
         stop()

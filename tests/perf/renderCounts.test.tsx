@@ -23,7 +23,7 @@ vi.mock('../../src/components/PosterImage', () => ({
 
 vi.mock('../../src/api/kinopub', async () => {
   const actual = await vi.importActual<typeof import('../../src/api/kinopub')>('../../src/api/kinopub')
-  return { ...actual, getItems: vi.fn(), getWatching: vi.fn(), getFreshItems: vi.fn(), getItem: vi.fn(), getGenres: vi.fn(async () => []), getCountries: vi.fn(async () => []) }
+  return { ...actual, getItems: vi.fn(), getWatching: vi.fn(), getFreshItems: vi.fn(), getItem: vi.fn(() => new Promise(() => {})), getGenres: vi.fn(async () => []), getCountries: vi.fn(async () => []) }
 })
 
 function movie(id: number): MovieItem {
