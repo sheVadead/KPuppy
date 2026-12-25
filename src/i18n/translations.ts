@@ -268,6 +268,28 @@ export interface Translations {
   playerErrorUnknown: string
 
   // area:catalog
+  catalogFilters: string
+  catalogQuality: string
+  catalogReset: string
+  catalogResetFilters: string
+  catalogEmpty: string
+  catalogTotal: string
+  catalogFound: string
+  catalogOpenMenu: string
+  catalogNoNewEpisodes: string
+  catalogHistoryEmpty: string
+  catalogHistoryDelete: string
+  catalogHistoryDone: string
+  catalogHistoryPick: string
+  catalogHistoryConfirm: string
+  catalogDelete: string
+  catalogCancel: string
+  catalogDeleteFailed: string
+  catalogSearchPlaceholder: string
+  catalogRecent: string
+  catalogRemove: string
+  catalogBestMatch: string
+  catalogMoreFailed: string
 
   // area:sections
   sectionsCancel: string
@@ -525,6 +547,28 @@ const en: Translations = {
   playerErrorUnknown: 'Something went wrong during playback. Try again.',
 
   // area:catalog
+  catalogFilters: 'Filters',
+  catalogQuality: 'Quality',
+  catalogReset: 'Reset',
+  catalogResetFilters: 'Reset filters',
+  catalogEmpty: 'Nothing matches these filters',
+  catalogTotal: 'Total',
+  catalogFound: 'Found',
+  catalogOpenMenu: 'Open menu',
+  catalogNoNewEpisodes: 'No new episodes',
+  catalogHistoryEmpty: 'Nothing watched yet',
+  catalogHistoryDelete: 'Delete from history',
+  catalogHistoryDone: 'Finish deleting',
+  catalogHistoryPick: 'OK on a title deletes it from history',
+  catalogHistoryConfirm: 'Delete from history?',
+  catalogDelete: 'Delete',
+  catalogCancel: 'Cancel',
+  catalogDeleteFailed: 'Could not delete. Try again.',
+  catalogSearchPlaceholder: 'Title, actor or director',
+  catalogRecent: 'Recent searches',
+  catalogRemove: 'Remove',
+  catalogBestMatch: 'Best match',
+  catalogMoreFailed: 'Could not load more. Press Down to retry.',
 
   // area:sections
   sectionsCancel: 'Cancel',
@@ -782,6 +826,28 @@ const ru: Translations = {
   playerErrorUnknown: 'Во время воспроизведения что-то пошло не так. Попробуйте ещё раз.',
 
   // area:catalog
+  catalogFilters: 'Фильтры',
+  catalogQuality: 'Качество',
+  catalogReset: 'Сбросить',
+  catalogResetFilters: 'Сбросить фильтры',
+  catalogEmpty: 'По этим фильтрам ничего нет',
+  catalogTotal: 'Всего',
+  catalogFound: 'Найдено',
+  catalogOpenMenu: 'Открыть меню',
+  catalogNoNewEpisodes: 'Новых серий нет',
+  catalogHistoryEmpty: 'Вы ещё ничего не смотрели',
+  catalogHistoryDelete: 'Удалить из истории',
+  catalogHistoryDone: 'Закончить удаление',
+  catalogHistoryPick: 'OK на карточке удалит её из истории',
+  catalogHistoryConfirm: 'Удалить из истории?',
+  catalogDelete: 'Удалить',
+  catalogCancel: 'Отмена',
+  catalogDeleteFailed: 'Не удалось удалить. Попробуйте ещё раз.',
+  catalogSearchPlaceholder: 'Название, актёр или режиссёр',
+  catalogRecent: 'Недавние запросы',
+  catalogRemove: 'Убрать',
+  catalogBestMatch: 'По совпадению',
+  catalogMoreFailed: 'Не удалось загрузить дальше. Нажмите вниз, чтобы повторить.',
 
   // area:sections
   sectionsCancel: 'Отмена',
@@ -1039,6 +1105,28 @@ const de: Translations = {
   playerErrorUnknown: 'Bei der Wiedergabe ist etwas schiefgelaufen. Versuche es erneut.',
 
   // area:catalog
+  catalogFilters: 'Filter',
+  catalogQuality: 'Qualität',
+  catalogReset: 'Zurücksetzen',
+  catalogResetFilters: 'Filter zurücksetzen',
+  catalogEmpty: 'Nichts passt zu diesen Filtern',
+  catalogTotal: 'Gesamt',
+  catalogFound: 'Gefunden',
+  catalogOpenMenu: 'Menü öffnen',
+  catalogNoNewEpisodes: 'Keine neuen Folgen',
+  catalogHistoryEmpty: 'Noch nichts angesehen',
+  catalogHistoryDelete: 'Aus Verlauf löschen',
+  catalogHistoryDone: 'Löschen beenden',
+  catalogHistoryPick: 'OK auf einem Titel löscht ihn aus dem Verlauf',
+  catalogHistoryConfirm: 'Aus Verlauf löschen?',
+  catalogDelete: 'Löschen',
+  catalogCancel: 'Abbrechen',
+  catalogDeleteFailed: 'Löschen fehlgeschlagen. Bitte erneut versuchen.',
+  catalogSearchPlaceholder: 'Titel, Schauspieler oder Regisseur',
+  catalogRecent: 'Letzte Suchen',
+  catalogRemove: 'Entfernen',
+  catalogBestMatch: 'Beste Treffer',
+  catalogMoreFailed: 'Weitere Titel nicht geladen. Zum Wiederholen nach unten drücken.',
 
   // area:sections
   sectionsCancel: 'Abbrechen',
@@ -1296,6 +1384,28 @@ const uk: Translations = {
   playerErrorUnknown: 'Під час відтворення щось пішло не так. Спробуйте ще раз.',
 
   // area:catalog
+  catalogFilters: 'Фільтри',
+  catalogQuality: 'Якість',
+  catalogReset: 'Скинути',
+  catalogResetFilters: 'Скинути фільтри',
+  catalogEmpty: 'За цими фільтрами нічого немає',
+  catalogTotal: 'Усього',
+  catalogFound: 'Знайдено',
+  catalogOpenMenu: 'Відкрити меню',
+  catalogNoNewEpisodes: 'Нових серій немає',
+  catalogHistoryEmpty: 'Ви ще нічого не дивилися',
+  catalogHistoryDelete: 'Видалити з історії',
+  catalogHistoryDone: 'Завершити видалення',
+  catalogHistoryPick: 'OK на картці видалить її з історії',
+  catalogHistoryConfirm: 'Видалити з історії?',
+  catalogDelete: 'Видалити',
+  catalogCancel: 'Скасувати',
+  catalogDeleteFailed: 'Не вдалося видалити. Спробуйте ще раз.',
+  catalogSearchPlaceholder: 'Назва, актор або режисер',
+  catalogRecent: 'Нещодавні запити',
+  catalogRemove: 'Прибрати',
+  catalogBestMatch: 'За збігом',
+  catalogMoreFailed: 'Не вдалося завантажити далі. Натисніть вниз, щоб повторити.',
 
   // area:sections
   sectionsCancel: 'Скасувати',

@@ -3,6 +3,7 @@ import { render, fireEvent, waitFor, cleanup, act } from '@testing-library/preac
 import { h } from 'preact'
 import { useState } from 'preact/hooks'
 import { MainScreen } from '../../src/screens/MainScreen'
+import { CategoryScreen } from '../../src/screens/CategoryScreen'
 import { MovieRow } from '../../src/components/MovieRow'
 import { MovieCard } from '../../src/components/MovieCard'
 import { I18nProvider } from '../../src/i18n/context'
@@ -22,7 +23,7 @@ vi.mock('../../src/components/PosterImage', () => ({
 
 vi.mock('../../src/api/kinopub', async () => {
   const actual = await vi.importActual<typeof import('../../src/api/kinopub')>('../../src/api/kinopub')
-  return { ...actual, getItems: vi.fn(), getWatching: vi.fn(), getFreshItems: vi.fn() }
+  return { ...actual, getItems: vi.fn(), getWatching: vi.fn(), getFreshItems: vi.fn(), getItem: vi.fn(), getGenres: vi.fn(async () => []), getCountries: vi.fn(async () => []) }
 })
 
 function movie(id: number): MovieItem {
@@ -91,6 +92,31 @@ describe('render work per remote key press', () => {
     await act(async () => { fireEvent.keyDown(document, { keyCode: KEY_CODES.DOWN }) })
     expect(posterRenders.count).toBe(2)
     expect(onFocusChange).toHaveBeenLastCalledWith(1, 0)
+  })
+
+  it('re-renders two cards per step in the catalogue and none for the side panel', async () => {
+    let finishDetails!: (value: kinopub.ItemDetails) => void
+    vi.mocked(kinopub.getItem).mockImplementation(() => new Promise(resolve => { finishDetails = resolve }))
+    render(withI18n(
+      <CategoryScreen categoryId="movies" title="Movies" onSelectItem={vi.fn()} onNavigateToMenu={vi.fn()} isActive />
+    ))
+    await waitFor(() => expect(document.querySelectorAll('.movie-card').length).toBe(20))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+
+    for (const keyCode of [KEY_CODES.RIGHT, KEY_CODES.DOWN]) {
+      posterRenders.count = 0
+      await act(async () => { fireEvent.keyDown(document, { keyCode }) })
+      expect(posterRenders.count).toBe(2)
+    }
+
+    posterRenders.count = 0
+    await waitFor(() => expect(kinopub.getItem).toHaveBeenCalledTimes(1))
+    const item = movie(1007)
+    await act(async () => {
+      finishDetails({ ...item, directors: [{ id: 1, name: 'Some Director' }], actors: [], countries: [], genres: [] })
+    })
+    expect(document.querySelector('.title-info-people')?.textContent).toContain('Some Director')
+    expect(posterRenders.count).toBe(0)
   })
 
   it('keeps callbacks fresh although memoized cards skip re-rendering', () => {

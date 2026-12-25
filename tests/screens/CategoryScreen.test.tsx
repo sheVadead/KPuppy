@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/preact'
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/preact'
 import { h } from 'preact'
-import { CategoryScreen } from '../../src/screens/CategoryScreen'
+import { CategoryScreen, DEFAULT_CATEGORY_FILTERS } from '../../src/screens/CategoryScreen'
 import { I18nProvider } from '../../src/i18n/context'
 import * as kinopub from '../../src/api/kinopub'
 
@@ -10,6 +10,7 @@ vi.mock('../../src/api/kinopub', () => ({
   getWatching: vi.fn(),
   getGenres: vi.fn(),
   getCountries: vi.fn(),
+  getItem: vi.fn(),
 }))
 
 function renderWithI18n(component: preact.ComponentChild) {
@@ -246,6 +247,233 @@ describe('CategoryScreen', () => {
       await waitFor(() => {
         expect(mockOnFocusChange).toHaveBeenCalled()
       })
+    })
+  })
+
+  describe('remote control', () => {
+    const KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, YELLOW: 405 }
+    const press = (...keys: number[]) => keys.forEach(keyCode => {
+      act(() => { fireEvent.keyDown(document, { keyCode }) })
+    })
+    const movie = (id: number) => ({ ...mockItem, id, title: `Movie ${id}` })
+    const focusedTitle = () => document.querySelector('.movie-card.focused .movie-card-title')?.textContent
+    const focusedFilter = () => document.querySelector('.category-filter.focused')?.getAttribute('data-filter')
+    const focusedOption = () => document.querySelector('.ui-option.focused')?.textContent
+
+    /** `count` titles served in pages of 48. */
+    function serve(count: number) {
+      vi.mocked(kinopub.getItems).mockImplementation(async ({ page = 1 } = {}) => ({
+        items: Array.from({ length: count }, (_, i) => movie(i)).slice((page - 1) * 48, page * 48),
+        pagination: { current: page, total: Math.ceil(count / 48), totalItems: count, perpage: 48 }
+      }))
+    }
+
+    async function renderReady(props = {}) {
+      const view = renderWithI18n(<CategoryScreen {...mockProps} {...props} />)
+      await waitFor(() => expect(focusedTitle()).toBeDefined())
+      return view
+    }
+
+    beforeEach(() => {
+      vi.mocked(kinopub.getItem).mockImplementation(() => new Promise(() => {}))
+      vi.mocked(kinopub.getGenres).mockResolvedValue([
+        { id: 1, title: 'Action', type: 'movie' },
+        { id: 2, title: 'Drama', type: 'movie' }
+      ])
+    })
+
+    it('goes to the first card on Back, then to the previous screen', async () => {
+      serve(20)
+      const onBack = vi.fn()
+      await renderReady({ onBack })
+
+      press(KEY.DOWN, KEY.DOWN)
+      expect(focusedTitle()).toBe('Movie 12')
+      press(KEY.BACK)
+      expect(focusedTitle()).toBe('Movie 0')
+      expect(onBack).not.toHaveBeenCalled()
+      press(KEY.BACK)
+      expect(onBack).toHaveBeenCalledTimes(1)
+      expect(mockProps.onNavigateToMenu).not.toHaveBeenCalled()
+    })
+
+    it('opens the menu on Back when no onBack is given', async () => {
+      serve(3)
+      await renderReady()
+      press(KEY.BACK)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+    })
+
+    it('reloads every page up to the restored title', async () => {
+      serve(200)
+      const onFocusChange = vi.fn()
+      renderWithI18n(<CategoryScreen {...mockProps} initialFocusIndex={100} onFocusChange={onFocusChange} />)
+
+      await waitFor(() => expect(focusedTitle()).toBe('Movie 100'))
+      const pages = vi.mocked(kinopub.getItems).mock.calls.map(([params]) => params?.page)
+      expect(pages).toEqual([1, 2, 3])
+      await waitFor(() => expect(onFocusChange).toHaveBeenLastCalledWith(100))
+      expect(onFocusChange).not.toHaveBeenCalledWith(0)
+    })
+
+    it('restores to the last title when the list became shorter', async () => {
+      serve(5)
+      await renderReady({ initialFocusIndex: 100 })
+      expect(focusedTitle()).toBe('Movie 4')
+    })
+
+    it('lands on the last card of a short last row', async () => {
+      serve(8)
+      await renderReady()
+      press(KEY.RIGHT, KEY.RIGHT, KEY.RIGHT, KEY.RIGHT, KEY.DOWN)
+      expect(focusedTitle()).toBe('Movie 7')
+    })
+
+    it('answers keys and keeps a visible focus while loading', async () => {
+      vi.mocked(kinopub.getItems).mockImplementation(() => new Promise(() => {}))
+      const onBack = vi.fn()
+      renderWithI18n(<CategoryScreen {...mockProps} onBack={onBack} />)
+
+      press(KEY.RIGHT, KEY.DOWN)
+      expect(document.querySelector('.grid-ghost.focused')).not.toBeNull()
+      press(KEY.UP)
+      expect(focusedFilter()).toBe('genre')
+      expect(document.querySelector('.grid-ghost.focused')).toBeNull()
+      press(KEY.LEFT)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+      press(KEY.BACK)
+      expect(onBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('jumps between a deep row and the filters with the yellow key', async () => {
+      serve(40)
+      await renderReady()
+      press(KEY.DOWN, KEY.DOWN, KEY.DOWN, KEY.YELLOW)
+      expect(focusedFilter()).toBe('genre')
+      expect(focusedTitle()).toBeUndefined()
+      press(KEY.YELLOW)
+      expect(focusedTitle()).toBe('Movie 18')
+    })
+
+    it('keeps the filters on screen and focused while the grid reloads', async () => {
+      serve(20)
+      await renderReady()
+      vi.mocked(kinopub.getItems).mockImplementation(() => new Promise(() => {}))
+
+      press(KEY.UP, KEY.OK)
+      expect(focusedOption()).toBe('All Genres')
+      press(KEY.LEFT, KEY.RIGHT, KEY.DOWN, KEY.DOWN)
+      expect(focusedOption()).toBe('Drama')
+      press(KEY.OK)
+
+      expect(document.querySelector('.filter-bar-panel')).toBeNull()
+      expect(focusedFilter()).toBe('genre')
+      expect(document.querySelector('.category-filter.focused')?.textContent).toBe('Drama')
+      expect(document.querySelector('.grid-ghost')).not.toBeNull()
+      expect(kinopub.getItems).toHaveBeenLastCalledWith(expect.objectContaining({ genre: 2, page: 1 }))
+    })
+
+    it('opens a list on the chosen value and crosses long lists by columns', async () => {
+      serve(20)
+      const year = new Date().getFullYear() - 10
+      await renderReady({ initialFilters: { ...DEFAULT_CATEGORY_FILTERS, year } })
+
+      press(KEY.UP, KEY.RIGHT, KEY.RIGHT, KEY.OK)
+      expect(focusedOption()).toBe(String(year))
+      expect(document.querySelector('.ui-option.checked')?.textContent).toBe(String(year))
+      press(KEY.DOWN)
+      expect(focusedOption()).toBe(String(year - 6))
+      press(KEY.LEFT)
+      expect(focusedOption()).toBe(String(year - 5))
+      press(KEY.BACK)
+      expect(document.querySelector('.filter-bar-panel')).toBeNull()
+      expect(focusedFilter()).toBe('year')
+    })
+
+    it('resets all filters at once and leaves the order alone', async () => {
+      serve(20)
+      const onFiltersChange = vi.fn()
+      await renderReady({
+        onFiltersChange,
+        initialFilters: { ...DEFAULT_CATEGORY_FILTERS, genreId: 1, only4k: true, sort: 'views-' }
+      })
+      const reset = document.querySelector('[data-filter="reset"]') as HTMLElement
+      expect(reset).not.toBeNull()
+      fireEvent.click(reset)
+
+      await waitFor(() => expect(onFiltersChange).toHaveBeenLastCalledWith({ ...DEFAULT_CATEGORY_FILTERS, sort: 'views-' }))
+      expect(document.querySelector('[data-filter="reset"]')).toBeNull()
+      expect(focusedFilter()).toBe('genre')
+    })
+
+    it('offers a focused reset when nothing matches', async () => {
+      renderWithI18n(<CategoryScreen {...mockProps} initialFilters={{ ...DEFAULT_CATEGORY_FILTERS, only4k: true }} />)
+      const button = await screen.findByRole('button', { name: 'Reset filters' })
+      expect(button.classList.contains('focused')).toBe(true)
+
+      serve(3)
+      press(KEY.OK)
+      await waitFor(() => expect(focusedTitle()).toBe('Movie 0'))
+    })
+
+    it('offers a focused Retry after an error', async () => {
+      vi.mocked(kinopub.getItems).mockRejectedValue(new Error('offline'))
+      renderWithI18n(<CategoryScreen {...mockProps} />)
+      const button = await screen.findByRole('button', { name: 'Retry' })
+      expect(button.classList.contains('focused')).toBe(true)
+
+      serve(3)
+      press(KEY.OK)
+      await waitFor(() => expect(focusedTitle()).toBe('Movie 0'))
+    })
+
+    it('ignores the answer of a filter that is no longer chosen', async () => {
+      serve(3)
+      await renderReady()
+      let finishOld!: (value: kinopub.ItemsResponse) => void
+      const page = (id: number) => ({
+        items: [movie(id)],
+        pagination: { current: 1, total: 1, totalItems: 1, perpage: 48 }
+      })
+      vi.mocked(kinopub.getItems)
+        .mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+        .mockResolvedValueOnce(page(300))
+      press(KEY.UP, KEY.OK, KEY.DOWN, KEY.OK)
+      press(KEY.OK, KEY.DOWN, KEY.OK)
+      await waitFor(() => expect(document.querySelector('.movie-card-title')?.textContent).toBe('Movie 300'))
+      await act(async () => { finishOld(page(200)) })
+      expect(screen.queryByText('Movie 200')).toBeNull()
+    })
+
+    it('loads the next page near the end and can repeat a failed one', async () => {
+      serve(60)
+      await renderReady()
+      expect(kinopub.getItems).toHaveBeenCalledTimes(1)
+
+      vi.mocked(kinopub.getItems).mockRejectedValueOnce(new Error('offline'))
+      press(KEY.DOWN, KEY.DOWN, KEY.DOWN, KEY.DOWN)
+      await screen.findByText(/Could not load more/)
+      expect(kinopub.getItems).toHaveBeenCalledTimes(2)
+      press(KEY.DOWN, KEY.DOWN, KEY.DOWN)
+      expect(kinopub.getItems).toHaveBeenCalledTimes(2)
+
+      press(KEY.DOWN)
+      await waitFor(() => expect(screen.queryByText(/Could not load more/)).toBeNull())
+      expect(kinopub.getItems).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+      press(KEY.DOWN, KEY.DOWN)
+      expect(focusedTitle()).toBe('Movie 54')
+    })
+
+    it('asks for details only after focus has settled', async () => {
+      serve(20)
+      await renderReady()
+      await waitFor(() => expect(kinopub.getItem).toHaveBeenCalledWith(0))
+
+      press(KEY.RIGHT, KEY.RIGHT, KEY.RIGHT)
+      expect(document.querySelector('.title-info-name')?.textContent).toBe('Movie 3')
+      expect(kinopub.getItem).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(kinopub.getItem).toHaveBeenLastCalledWith(3))
+      expect(kinopub.getItem).toHaveBeenCalledTimes(2)
     })
   })
 })

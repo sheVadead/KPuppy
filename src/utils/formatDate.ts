@@ -6,10 +6,15 @@ function dateLocale(language: string): string {
   return 'en-US'
 }
 
+/** `padStart` needs Chrome 57. */
+function twoDigits(value: number): string {
+  return value < 10 ? `0${value}` : String(value)
+}
+
 /** Numeric fallback when Intl timezone data is missing (common on LG webOS). */
 function formatDateNumeric(date: Date, language: string): string {
-  const day = String(date.getUTCDate()).padStart(2, '0')
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = twoDigits(date.getUTCDate())
+  const month = twoDigits(date.getUTCMonth() + 1)
   const year = date.getUTCFullYear()
   if (language === 'en') return `${month}/${day}/${year}`
   return `${day}.${month}.${year}`

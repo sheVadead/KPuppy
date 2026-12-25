@@ -2,8 +2,11 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'preact/hooks'
 import { getItems, getWatching, getGenres, getCountries, MovieItem, ItemsParams, Genre, Country } from '../api/kinopub'
 import { MovieCard } from '../components/MovieCard'
 import { GridScreen } from '../components/GridScreen'
-import { useKeyboardNavigation, useGridLayout, createGridNavigationHandlers } from '../hooks'
-import { LoadingState } from '../components/LoadingSpinner'
+import { GridMessage } from '../components/GridStates'
+import { FilterBar, FilterDef, useFilterBar } from '../components/FilterBar'
+import { KeyHint } from '../components/KeyHint'
+import { TitleInfo } from '../components/TitleInfo'
+import { useKeyboardNavigation, useGridLayout, createGridNavigationHandlers, KeyboardHandlers } from '../hooks'
 import { useI18n } from '../i18n'
 import '../styles/category.css'
 
@@ -60,10 +63,19 @@ const CURRENT_YEAR = new Date().getFullYear()
 const YEAR_OPTIONS = Array.from({ length: CURRENT_YEAR - 1969 }, (_, i) => CURRENT_YEAR - i)
 const RATING_OPTIONS = [6, 7, 8] as const
 const SERIES_TYPES = new Set(['serial', 'docuserial', 'tvshow'])
+/** Kinopub groups genres by its own types, not by catalogue section. */
+const GENRE_TYPES: Record<string, string> = {
+  movie: 'movie',
+  serial: 'movie',
+  concert: 'music',
+  '3D': 'movie',
+  documovie: 'docu',
+  tvshow: 'tvshow'
+}
+const MIN_CARD_WIDTH = 190
 
 type FocusArea = 'filter' | 'grid'
-type SortOption = CategorySortOption
-type FilterKind = 'genre' | 'country' | 'sort' | 'year' | 'quality' | 'kp' | 'imdb' | 'finished'
+type Status = 'loading' | 'ready' | 'error'
 
 function resolveInitialFilters(
   initialFilters?: CategoryFilters | null,
@@ -82,7 +94,7 @@ function resolveInitialFilters(
   }
 }
 
-const SORT_OPTIONS: { id: SortOption; labelKey: 'sortNewest' | 'sortRating' | 'sortViews' | 'sortYear' | 'sortTitle' }[] = [
+const SORT_OPTIONS: { id: CategorySortOption; labelKey: 'sortNewest' | 'sortRating' | 'sortViews' | 'sortYear' | 'sortTitle' }[] = [
   { id: 'created-', labelKey: 'sortNewest' },
   { id: 'rating-', labelKey: 'sortRating' },
   { id: 'views-', labelKey: 'sortViews' },
@@ -90,16 +102,32 @@ const SORT_OPTIONS: { id: SortOption; labelKey: 'sortNewest' | 'sortRating' | 's
   { id: 'title', labelKey: 'sortTitle' },
 ]
 
-const BASE_FILTER_KINDS: FilterKind[] = ['genre', 'country', 'sort', 'year', 'quality', 'kp', 'imdb']
+function isNarrowed(filters: CategoryFilters, supportsFinished: boolean): boolean {
+  return filters.genreId !== null || filters.countryId !== null || filters.year !== null || filters.only4k
+    || filters.kpRatingFrom !== null || filters.imdbRatingFrom !== null || (supportsFinished && filters.finishedOnly)
+}
 
-function ratingLabel(
-  value: number | null,
-  t: { ratingAny: string; ratingFrom6: string; ratingFrom7: string; ratingFrom8: string }
-): string {
-  if (value === 6) return t.ratingFrom6
-  if (value === 7) return t.ratingFrom7
-  if (value === 8) return t.ratingFrom8
-  return t.ratingAny
+function buildItemsParams(base: ItemsParams, filters: CategoryFilters, supportsFinished: boolean): ItemsParams {
+  const conditions: string[] = []
+  if (filters.kpRatingFrom) conditions.push(`kinopoisk_rating>=${filters.kpRatingFrom}`)
+  if (filters.imdbRatingFrom) conditions.push(`imdb_rating>=${filters.imdbRatingFrom}`)
+  return {
+    ...base,
+    perpage: ITEMS_PER_PAGE,
+    sort: filters.sort,
+    ...(filters.genreId && { genre: filters.genreId }),
+    ...(filters.countryId && { country: filters.countryId }),
+    ...(filters.year && { year: String(filters.year) }),
+    ...(filters.only4k && { quality: '4k' }),
+    ...(supportsFinished && filters.finishedOnly && { finished: 1 }),
+    ...(conditions.length > 0 && { conditions })
+  }
+}
+
+/** Pages shift while titles are being added, so a title can come twice. */
+function appendUnique(items: MovieItem[], next: MovieItem[]): MovieItem[] {
+  const seen = new Set(items.map(item => item.id))
+  return items.concat(next.filter(item => !seen.has(item.id) && Boolean(seen.add(item.id))))
 }
 
 export function CategoryScreen({
@@ -117,470 +145,311 @@ export function CategoryScreen({
 }: CategoryScreenProps) {
   const { t } = useI18n()
   const [items, setItems] = useState<MovieItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [total, setTotal] = useState(0)
+  const [status, setStatus] = useState<Status>('loading')
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [focusedIndex, setFocusedIndex] = useState(initialFocusIndex)
   const [scrollWithFocus, setScrollWithFocus] = useState(true)
-  const [currentPage, setCurrentPage] = useState(1)
-  const [hasMore, setHasMore] = useState(true)
+  const [focusArea, setFocusArea] = useState<FocusArea>('grid')
+  const [filters, setFilters] = useState(() => resolveInitialFilters(initialFilters, initialGenreId))
+  const [genres, setGenres] = useState<Genre[]>([])
+  const [countries, setCountries] = useState<Country[]>([])
   const containerRef = useRef<HTMLDivElement>(null)
-  const mountedRef = useRef(false)
-  const prevCategoryIdRef = useRef<string>(categoryId)
-  const categoryIdRef = useRef(categoryId)
-  categoryIdRef.current = categoryId
+  const { itemsPerRow, cardWidth } = useGridLayout('.category-grid', MIN_CARD_WIDTH, [items.length, status])
+
+  const baseParams = CATEGORY_PARAMS[categoryId] as ItemsParams | undefined
+  const showFilters = Boolean(baseParams)
+  const supportsFinished = SERIES_TYPES.has(baseParams?.type || '')
+  const narrowed = showFilters && isNarrowed(filters, supportsFinished)
+
+  /** Bumped by every new list; answers of an older one are dropped. */
+  const requestRef = useRef(0)
+  const pagesRef = useRef({ loaded: 0, total: 0, busy: false })
+  const restoreIndexRef = useRef(initialFocusIndex)
+  const loadedCategoryRef = useRef(categoryId)
   const onFocusChangeRef = useRef(onFocusChange)
   onFocusChangeRef.current = onFocusChange
   const onFiltersChangeRef = useRef(onFiltersChange)
   onFiltersChangeRef.current = onFiltersChange
-  const { itemsPerRow, cardWidth } = useGridLayout('.category-grid', 240, [items.length])
-
-  const resolvedInitial = resolveInitialFilters(initialFilters, initialGenreId)
-  const [genres, setGenres] = useState<Genre[]>([])
-  const [countries, setCountries] = useState<Country[]>([])
-  const [selectedGenre, setSelectedGenre] = useState<number | null>(resolvedInitial.genreId)
-  const [selectedCountry, setSelectedCountry] = useState<number | null>(resolvedInitial.countryId)
-  const [selectedSort, setSelectedSort] = useState<SortOption>(resolvedInitial.sort)
-  const [selectedYear, setSelectedYear] = useState<number | null>(resolvedInitial.year)
-  const [only4k, setOnly4k] = useState(resolvedInitial.only4k)
-  const [kpRatingFrom, setKpRatingFrom] = useState<number | null>(resolvedInitial.kpRatingFrom)
-  const [imdbRatingFrom, setImdbRatingFrom] = useState<number | null>(resolvedInitial.imdbRatingFrom)
-  const [finishedOnly, setFinishedOnly] = useState(resolvedInitial.finishedOnly)
-  const [focusArea, setFocusArea] = useState<FocusArea>('grid')
-  const [filterFocusIndex, setFilterFocusIndex] = useState(0)
-  const [filterDropdownOpen, setFilterDropdownOpen] = useState(false)
-  const [dropdownFocusIndex, setDropdownFocusIndex] = useState(0)
-
-  const showFilters = categoryId !== 'watching' && !!CATEGORY_PARAMS[categoryId]
-  const supportsFinished = SERIES_TYPES.has(CATEGORY_PARAMS[categoryId]?.type || '')
-  const filterKinds = useMemo(
-    () => (supportsFinished ? [...BASE_FILTER_KINDS, 'finished' as const] : BASE_FILTER_KINDS),
-    [supportsFinished]
-  )
-  const filterCount = filterKinds.length
-  const activeFilter = filterKinds[filterFocusIndex] || 'genre'
 
   useEffect(() => {
-    onFocusChangeRef.current?.(focusedIndex)
-  }, [focusedIndex])
+    if (status === 'ready') onFocusChangeRef.current?.(focusedIndex)
+  }, [focusedIndex, status])
 
   useEffect(() => {
-    onFiltersChangeRef.current?.({
-      genreId: selectedGenre,
-      countryId: selectedCountry,
-      sort: selectedSort,
-      year: selectedYear,
-      only4k,
-      kpRatingFrom,
-      imdbRatingFrom,
-      finishedOnly: supportsFinished ? finishedOnly : false
+    onFiltersChangeRef.current?.({ ...filters, finishedOnly: supportsFinished && filters.finishedOnly })
+  }, [filters, supportsFinished])
+
+  useEffect(() => {
+    if (!baseParams?.type) return
+    let current = true
+    const genreType = GENRE_TYPES[baseParams.type]
+    getGenres().then(all => {
+      if (current) setGenres(genreType ? all.filter(genre => genre.type === genreType) : all)
+    }).catch(err => {
+      if (import.meta.env.DEV) console.error('getGenres failed:', err)
     })
-  }, [selectedGenre, selectedCountry, selectedSort, selectedYear, only4k, kpRatingFrom, imdbRatingFrom, finishedOnly, supportsFinished])
+    getCountries().then(all => {
+      if (current) setCountries(all)
+    }).catch(err => {
+      if (import.meta.env.DEV) console.error('getCountries failed:', err)
+    })
+    return () => { current = false }
+  }, [baseParams])
 
-  useEffect(() => {
-    if (filterFocusIndex >= filterCount) {
-      setFilterFocusIndex(Math.max(0, filterCount - 1))
-    }
-  }, [filterCount, filterFocusIndex])
-
-  useEffect(() => {
-    if (showFilters) {
-      const categoryType = CATEGORY_PARAMS[categoryId]?.type
-      const genreTypeMap: Record<string, string> = {
-        'movie': 'movie',
-        'serial': 'movie',
-        'concert': 'music',
-        '3D': 'movie',
-        'documovie': 'docu',
-        'tvshow': 'tvshow'
-      }
-      const genreType = categoryType ? genreTypeMap[categoryType] : null
-      getGenres().then(allGenres => {
-        const filtered = genreType
-          ? allGenres.filter(g => g.type === genreType)
-          : allGenres
-        setGenres(filtered)
-      }).catch(err => {
-        if (import.meta.env.DEV) console.error('getGenres failed:', err)
-      })
-      getCountries().then(setCountries).catch(err => {
-        if (import.meta.env.DEV) console.error('getCountries failed:', err)
-      })
-    }
-  }, [showFilters, categoryId])
-
-  const loadItems = useCallback(async (page: number, append: boolean = false, restoreIndex: number = 0) => {
-    if (page > 1) {
-      setLoadingMore(true)
-    } else {
-      setLoading(true)
-    }
+  const loadList = useCallback(async (restoreIndex: number) => {
+    const request = ++requestRef.current
+    pagesRef.current = { loaded: 0, total: 0, busy: false }
+    setStatus('loading')
+    setMore('idle')
+    setItems([])
+    setTotal(0)
+    setScrollWithFocus(true)
 
     try {
-      if (categoryId === 'watching') {
-        const watchingItems = await getWatching({ enrich: false })
-        setItems(watchingItems)
-        setHasMore(false)
-        void getWatching({ concurrency: 3 }).then(enrichedItems => {
-          if (categoryIdRef.current === 'watching') setItems(enrichedItems)
+      let list: MovieItem[] = []
+      let count = 0
+      if (baseParams) {
+        const params = buildItemsParams(baseParams, filters, supportsFinished)
+        const first = await getItems({ ...params, page: 1 })
+        // Coming back from the player: reload every page up to the title
+        // the user left from (normally all of them are still cached).
+        const pages = Math.max(1, Math.min(Math.floor(restoreIndex / ITEMS_PER_PAGE) + 1, first.pagination.total))
+        const rest = await Promise.all(
+          Array.from({ length: pages - 1 }, (_, i) => getItems({ ...params, page: i + 2 }))
+        )
+        if (request !== requestRef.current) return
+        list = rest.reduce((acc, next) => appendUnique(acc, next.items), appendUnique([], first.items))
+        count = first.pagination.totalItems
+        pagesRef.current = { loaded: pages, total: first.pagination.total, busy: false }
+      } else if (categoryId === 'watching') {
+        list = await getWatching({ enrich: false })
+        if (request !== requestRef.current) return
+        void getWatching({ concurrency: 3 }).then(enriched => {
+          if (request === requestRef.current) setItems(enriched)
         }).catch(err => {
           if (import.meta.env.DEV) console.error('Failed to enrich continue watching:', err)
         })
-      } else {
-        const params = CATEGORY_PARAMS[categoryId]
-        if (params) {
-          const conditions: string[] = []
-          if (kpRatingFrom) conditions.push(`kinopoisk_rating>=${kpRatingFrom}`)
-          if (imdbRatingFrom) conditions.push(`imdb_rating>=${imdbRatingFrom}`)
-          const filterParams: ItemsParams = {
-            ...params,
-            page,
-            perpage: ITEMS_PER_PAGE,
-            sort: selectedSort,
-            ...(selectedGenre && { genre: selectedGenre }),
-            ...(selectedCountry && { country: selectedCountry }),
-            ...(selectedYear && { year: String(selectedYear) }),
-            ...(only4k && { quality: '4k' }),
-            ...(supportsFinished && finishedOnly && { finished: 1 }),
-            ...(conditions.length > 0 && { conditions })
-          }
-          let response = await getItems(filterParams)
-          // Coming back from the player: reload every page up to the title
-          // the user left from (normally all of them are still cached).
-          const restorePage = Math.min(Math.floor(restoreIndex / ITEMS_PER_PAGE) + 1, response.pagination.total)
-          if (restorePage > 1) {
-            const rest = await Promise.all(
-              Array.from({ length: restorePage - 1 }, (_, i) => getItems({ ...filterParams, page: i + 2 }))
-            )
-            response = {
-              items: rest.reduce((acc, next) => acc.concat(next.items), response.items),
-              pagination: response.pagination
-            }
-            page = restorePage
-            setCurrentPage(restorePage)
-          }
-          if (append) {
-            setItems(prev => [...prev, ...response.items])
-          } else {
-            setItems(response.items)
-            setFocusedIndex(prev => Math.max(0, Math.min(prev, response.items.length - 1)))
-          }
-          setHasMore(page < response.pagination.total)
-        }
       }
+      setItems(list)
+      setTotal(count)
+      setFocusedIndex(Math.max(0, Math.min(restoreIndex, list.length - 1)))
+      setStatus('ready')
     } catch (err) {
+      if (request !== requestRef.current) return
       if (import.meta.env.DEV) console.error('Failed to load category:', err)
-    } finally {
-      setLoading(false)
-      setLoadingMore(false)
+      setStatus('error')
     }
-  }, [categoryId, selectedGenre, selectedCountry, selectedSort, selectedYear, only4k, kpRatingFrom, imdbRatingFrom, finishedOnly, supportsFinished])
+  }, [baseParams, categoryId, filters, supportsFinished])
 
   useEffect(() => {
-    const categoryChanged = prevCategoryIdRef.current !== categoryId
-    const restoreIndex = mountedRef.current ? 0 : initialFocusIndex
-    mountedRef.current = true
-    prevCategoryIdRef.current = categoryId
-
-    setItems([])
-    setCurrentPage(1)
-    if (categoryChanged) {
-      const next = resolveInitialFilters(initialFilters, initialGenreId)
-      setFocusedIndex(0)
-      setSelectedGenre(next.genreId)
-      setSelectedCountry(next.countryId)
-      setSelectedSort(next.sort)
-      setSelectedYear(next.year)
-      setOnly4k(next.only4k)
-      setKpRatingFrom(next.kpRatingFrom)
-      setImdbRatingFrom(next.imdbRatingFrom)
-      setFinishedOnly(next.finishedOnly)
+    if (loadedCategoryRef.current !== categoryId) {
+      loadedCategoryRef.current = categoryId
+      restoreIndexRef.current = 0
       setFocusArea('grid')
-      setFilterFocusIndex(0)
-      setFilterDropdownOpen(false)
-    } else {
-      setFocusedIndex(restoreIndex)
-      setFocusArea('grid')
+      // The new filters object runs this effect again and loads the list.
+      setFilters(resolveInitialFilters(initialFilters, initialGenreId))
+      return
     }
-    setHasMore(true)
-    loadItems(1, false, restoreIndex)
+    const restoreIndex = restoreIndexRef.current
+    restoreIndexRef.current = 0
+    void loadList(restoreIndex)
     // initialFilters / initialGenreId are only applied when the category changes;
     // otherwise filters stay in local state and are reported via onFiltersChange.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [categoryId, selectedGenre, selectedCountry, selectedSort, selectedYear, only4k, kpRatingFrom, imdbRatingFrom, finishedOnly, loadItems])
+  }, [categoryId, loadList])
 
-  const loadMore = useCallback(() => {
-    if (!loadingMore && hasMore) {
-      const nextPage = currentPage + 1
-      setCurrentPage(nextPage)
-      loadItems(nextPage, true)
+  useEffect(() => () => { requestRef.current += 1 }, [])
+
+  const loadMore = useCallback(async () => {
+    const pages = pagesRef.current
+    if (!baseParams || pages.busy || pages.loaded === 0 || pages.loaded >= pages.total) return
+    const request = requestRef.current
+    pages.busy = true
+    setMore('loading')
+    try {
+      const response = await getItems({
+        ...buildItemsParams(baseParams, filters, supportsFinished),
+        page: pages.loaded + 1
+      })
+      if (request !== requestRef.current) return
+      pages.loaded += 1
+      setItems(prev => appendUnique(prev, response.items))
+      setMore('idle')
+    } catch (err) {
+      if (request !== requestRef.current) return
+      if (import.meta.env.DEV) console.error('Failed to load more:', err)
+      setMore('failed')
+    } finally {
+      pages.busy = false
     }
-  }, [loadingMore, hasMore, currentPage, loadItems])
+  }, [baseParams, filters, supportsFinished])
 
-  const dropdownOptionCount = useMemo(() => {
-    switch (activeFilter) {
-      case 'genre': return genres.length + 1
-      case 'country': return countries.length + 1
-      case 'sort': return SORT_OPTIONS.length
-      case 'year': return YEAR_OPTIONS.length + 1
-      case 'quality': return 2
-      case 'kp':
-      case 'imdb': return RATING_OPTIONS.length + 1
-      case 'finished': return 2
-      default: return 0
+  const resetFilters = useCallback(() => {
+    setFilters(prev => ({ ...DEFAULT_CATEGORY_FILTERS, sort: prev.sort }))
+  }, [])
+
+  const filterDefs = useMemo((): FilterDef[] => {
+    const patch = (change: Partial<CategoryFilters>) => {
+      setFilters(prev => {
+        const same = (Object.keys(change) as (keyof CategoryFilters)[]).every(key => prev[key] === change[key])
+        return same ? prev : { ...prev, ...change }
+      })
     }
-  }, [activeFilter, genres.length, countries.length])
-
-  const applyDropdownSelection = useCallback((index: number) => {
-    switch (activeFilter) {
-      case 'genre':
-        setSelectedGenre(index === 0 ? null : genres[index - 1]?.id || null)
-        break
-      case 'country':
-        setSelectedCountry(index === 0 ? null : countries[index - 1]?.id || null)
-        break
-      case 'sort':
-        setSelectedSort(SORT_OPTIONS[index]?.id || 'created-')
-        break
-      case 'year':
-        setSelectedYear(index === 0 ? null : YEAR_OPTIONS[index - 1] || null)
-        break
-      case 'quality':
-        setOnly4k(index === 1)
-        break
-      case 'kp':
-        setKpRatingFrom(index === 0 ? null : RATING_OPTIONS[index - 1] || null)
-        break
-      case 'imdb':
-        setImdbRatingFrom(index === 0 ? null : RATING_OPTIONS[index - 1] || null)
-        break
-      case 'finished':
-        setFinishedOnly(index === 1)
-        break
-    }
-    setFilterDropdownOpen(false)
-  }, [activeFilter, genres, countries])
-
-  const openDropdown = useCallback((kind: FilterKind = activeFilter) => {
-    let initial = 0
-    if (kind === 'genre') {
-      initial = selectedGenre ? genres.findIndex(g => g.id === selectedGenre) + 1 : 0
-    } else if (kind === 'country') {
-      initial = selectedCountry ? countries.findIndex(c => c.id === selectedCountry) + 1 : 0
-    } else if (kind === 'sort') {
-      initial = Math.max(0, SORT_OPTIONS.findIndex(o => o.id === selectedSort))
-    } else if (kind === 'year') {
-      initial = selectedYear ? YEAR_OPTIONS.indexOf(selectedYear) + 1 : 0
-    } else if (kind === 'quality') {
-      initial = only4k ? 1 : 0
-    } else if (kind === 'kp') {
-      initial = kpRatingFrom ? RATING_OPTIONS.indexOf(kpRatingFrom as 6 | 7 | 8) + 1 : 0
-    } else if (kind === 'imdb') {
-      initial = imdbRatingFrom ? RATING_OPTIONS.indexOf(imdbRatingFrom as 6 | 7 | 8) + 1 : 0
-    } else if (kind === 'finished') {
-      initial = finishedOnly ? 1 : 0
-    }
-    setDropdownFocusIndex(Math.max(0, initial))
-    setFilterDropdownOpen(true)
-  }, [activeFilter, selectedGenre, selectedCountry, selectedSort, selectedYear, only4k, kpRatingFrom, imdbRatingFrom, finishedOnly, genres, countries])
-
-  const handlers = useMemo(() => {
-    const itemCount = items.length
-    const currentRow = Math.floor(focusedIndex / itemsPerRow)
-    const totalRows = Math.ceil(itemCount / itemsPerRow)
-
-    if (focusArea === 'filter' && filterDropdownOpen) {
+    const ratingOptions = [t.ratingAny, t.ratingFrom6, t.ratingFrom7, t.ratingFrom8]
+    const rating = (id: string, label: string, value: number | null, apply: (value: number | null) => void): FilterDef => {
+      const selected = RATING_OPTIONS.indexOf(value as typeof RATING_OPTIONS[number]) + 1
       return {
-        onUp: () => setDropdownFocusIndex(prev => Math.max(0, prev - 1)),
-        onDown: () => setDropdownFocusIndex(prev => Math.min(dropdownOptionCount - 1, prev + 1)),
-        onBack: () => setFilterDropdownOpen(false),
-        onEnter: () => applyDropdownSelection(dropdownFocusIndex)
+        id,
+        label,
+        value: selected > 0 ? `${label} ${ratingOptions[selected]}` : undefined,
+        active: selected > 0,
+        options: ratingOptions,
+        selected,
+        onSelect: index => apply(index === 0 ? null : RATING_OPTIONS[index - 1])
       }
     }
+    const genre = genres.find(entry => entry.id === filters.genreId)
+    const country = countries.find(entry => entry.id === filters.countryId)
+    const sortIndex = Math.max(0, SORT_OPTIONS.findIndex(option => option.id === filters.sort))
+    const defs: FilterDef[] = [
+      {
+        id: 'genre',
+        label: t.genre,
+        value: genre?.title,
+        active: filters.genreId !== null,
+        options: [t.allGenres, ...genres.map(entry => entry.title)],
+        selected: genre ? genres.indexOf(genre) + 1 : 0,
+        columns: genres.length > 8 ? 3 : 1,
+        onSelect: index => patch({ genreId: index === 0 ? null : genres[index - 1].id })
+      },
+      {
+        id: 'country',
+        label: t.country,
+        value: country?.title,
+        active: filters.countryId !== null,
+        options: [t.allCountries, ...countries.map(entry => entry.title)],
+        selected: country ? countries.indexOf(country) + 1 : 0,
+        columns: countries.length > 8 ? 4 : 1,
+        onSelect: index => patch({ countryId: index === 0 ? null : countries[index - 1].id })
+      },
+      {
+        id: 'year',
+        label: t.year,
+        value: filters.year ? String(filters.year) : undefined,
+        active: filters.year !== null,
+        options: [t.allYears, ...YEAR_OPTIONS.map(String)],
+        selected: filters.year ? YEAR_OPTIONS.indexOf(filters.year) + 1 : 0,
+        columns: 6,
+        onSelect: index => patch({ year: index === 0 ? null : YEAR_OPTIONS[index - 1] })
+      },
+      {
+        id: 'quality',
+        label: t.catalogQuality,
+        value: filters.only4k ? t.filter4k : undefined,
+        active: filters.only4k,
+        options: [t.allQualities, t.filter4k],
+        selected: filters.only4k ? 1 : 0,
+        onSelect: index => patch({ only4k: index === 1 })
+      },
+      rating('kp', t.filterKp, filters.kpRatingFrom, kpRatingFrom => patch({ kpRatingFrom })),
+      rating('imdb', t.filterImdb, filters.imdbRatingFrom, imdbRatingFrom => patch({ imdbRatingFrom }))
+    ]
+    if (supportsFinished) {
+      defs.push({
+        id: 'finished',
+        label: t.filterFinished,
+        value: filters.finishedOnly ? t.finishedOnly : undefined,
+        active: filters.finishedOnly,
+        options: [t.finishedAny, t.finishedOnly],
+        selected: filters.finishedOnly ? 1 : 0,
+        onSelect: index => patch({ finishedOnly: index === 1 })
+      })
+    }
+    defs.push({
+      id: 'sort',
+      label: t.sort,
+      value: `${t.sort}: ${t[SORT_OPTIONS[sortIndex].labelKey]}`,
+      active: filters.sort !== DEFAULT_CATEGORY_FILTERS.sort,
+      options: SORT_OPTIONS.map(option => t[option.labelKey]),
+      selected: sortIndex,
+      onSelect: index => patch({ sort: SORT_OPTIONS[index].id })
+    })
+    if (narrowed) defs.push({ id: 'reset', label: t.catalogReset, onSelect: resetFilters })
+    return defs
+  }, [filters, genres, countries, supportsFinished, narrowed, resetFilters, t])
+
+  const bar = useFilterBar(filterDefs)
+
+  const isEmpty = status === 'ready' && items.length === 0
+  const runMessageAction = () => {
+    if (isEmpty && narrowed) resetFilters()
+    else void loadList(0)
+  }
+
+  const moveFocus = (index: number) => {
+    setScrollWithFocus(true)
+    setFocusedIndex(index)
+  }
+
+  const getHandlers = (): KeyboardHandlers => {
+    const toFilters = showFilters ? () => setFocusArea('filter') : undefined
 
     if (focusArea === 'filter') {
       return {
-        onLeft: () => {
-          if (filterFocusIndex > 0) {
-            setFilterFocusIndex(prev => prev - 1)
-          } else {
-            onNavigateToMenu()
-          }
-        },
-        onRight: () => setFilterFocusIndex(prev => Math.min(filterCount - 1, prev + 1)),
-        onDown: () => {
-          if (items.length > 0) setFocusArea('grid')
-        },
-        onEnter: () => openDropdown(),
-        onBack
+        ...bar.getHandlers({
+          onLeft: onNavigateToMenu,
+          onDown: () => setFocusArea('grid'),
+          onBack
+        }),
+        onYellow: () => {
+          bar.setOptionIndex(null)
+          setFocusArea('grid')
+        }
       }
     }
 
-    const setFocusedIndexFromKeys = (index: number) => {
-      setScrollWithFocus(true)
-      setFocusedIndex(index)
-    }
-
-    const gridHandlers = createGridNavigationHandlers({
-      itemCount,
-      itemsPerRow,
-      focusedIndex,
-      setFocusedIndex: setFocusedIndexFromKeys,
-      onSelect: (index) => {
-        const item = items[index]
-        if (item) {
-          onSelectItem(item.id, item)
-        }
-      },
-      onLeftEdge: onNavigateToMenu,
-      onTopEdge: showFilters ? () => setFocusArea('filter') : undefined,
-      onBottomEdge: () => {
-        if (hasMore) {
-          loadMore()
-        }
+    if (status !== 'ready' || isEmpty) {
+      return {
+        onLeft: onNavigateToMenu,
+        onUp: toFilters,
+        onBack,
+        onYellow: toFilters,
+        onEnter: status === 'loading' ? undefined : runMessageAction
       }
-    })
+    }
 
     return {
-      ...gridHandlers,
-      onBack,
-      onDown: () => {
-        gridHandlers.onDown?.()
-        if (currentRow >= totalRows - 2 && hasMore) {
-          loadMore()
-        }
-      }
+      ...createGridNavigationHandlers({
+        itemCount: items.length,
+        itemsPerRow,
+        focusedIndex,
+        setFocusedIndex: moveFocus,
+        onSelect: index => onSelectItem(items[index].id, items[index]),
+        onLeftEdge: onNavigateToMenu,
+        onTopEdge: toFilters,
+        onBottomEdge: () => { void loadMore() }
+      }),
+      onYellow: toFilters,
+      onBack: focusedIndex >= itemsPerRow ? () => moveFocus(0) : onBack
     }
-  }, [items, focusedIndex, onNavigateToMenu, onBack, onSelectItem, itemsPerRow, hasMore, loadMore, focusArea, filterFocusIndex, filterCount, filterDropdownOpen, dropdownFocusIndex, dropdownOptionCount, applyDropdownSelection, openDropdown, showFilters])
-
-  useKeyboardNavigation(handlers, isActive)
-
-  useEffect(() => {
-    if (filterDropdownOpen) {
-      const dropdown = document.querySelector('.category-filter-dropdown') as HTMLElement
-      const focusedOption = dropdown?.querySelector('.category-filter-option.focused') as HTMLElement
-      if (dropdown && focusedOption) {
-        const optionTop = focusedOption.offsetTop
-        const optionHeight = focusedOption.offsetHeight
-        const dropdownHeight = dropdown.clientHeight
-        const scrollTop = dropdown.scrollTop
-        if (optionTop < scrollTop) {
-          dropdown.scrollTop = optionTop
-        } else if (optionTop + optionHeight > scrollTop + dropdownHeight) {
-          dropdown.scrollTop = optionTop + optionHeight - dropdownHeight
-        }
-      }
-    }
-  }, [dropdownFocusIndex, filterDropdownOpen])
-
-  if (loading) {
-    return (
-      <div class="category-screen">
-        <h1 class="category-title">{title}</h1>
-        <LoadingState />
-      </div>
-    )
   }
 
-  const selectedGenreTitle = selectedGenre ? genres.find(g => g.id === selectedGenre)?.title : null
-  const selectedCountryTitle = selectedCountry ? countries.find(c => c.id === selectedCountry)?.title : null
-  const selectedSortLabel = t[SORT_OPTIONS.find(o => o.id === selectedSort)?.labelKey || 'sortNewest']
+  useKeyboardNavigation(getHandlers(), isActive)
 
-  const renderDropdown = (kind: FilterKind) => {
-    if (!(focusArea === 'filter' && activeFilter === kind && filterDropdownOpen)) return null
-
-    const option = (index: number, label: string, key?: string | number) => (
-      <div
-        key={key ?? index}
-        class={`category-filter-option ${dropdownFocusIndex === index ? 'focused' : ''}`}
-        onMouseEnter={() => setDropdownFocusIndex(index)}
-        onClick={(event) => {
-          event.stopPropagation()
-          applyDropdownSelection(index)
-        }}
-      >
-        {label}
-      </div>
-    )
-
-    if (kind === 'genre') {
-      return (
-        <div class="category-filter-dropdown" onClick={(event) => event.stopPropagation()}>
-          {option(0, t.allGenres)}
-          {genres.map((genre, idx) => option(idx + 1, genre.title, genre.id))}
-        </div>
-      )
-    }
-    if (kind === 'country') {
-      return (
-        <div class="category-filter-dropdown" onClick={(event) => event.stopPropagation()}>
-          {option(0, t.allCountries)}
-          {countries.map((country, idx) => option(idx + 1, country.title, country.id))}
-        </div>
-      )
-    }
-    if (kind === 'sort') {
-      return (
-        <div class="category-filter-dropdown" onClick={(event) => event.stopPropagation()}>
-          {SORT_OPTIONS.map((sortOption, idx) => option(idx, t[sortOption.labelKey], sortOption.id))}
-        </div>
-      )
-    }
-    if (kind === 'year') {
-      return (
-        <div class="category-filter-dropdown" onClick={(event) => event.stopPropagation()}>
-          {option(0, t.allYears)}
-          {YEAR_OPTIONS.map((year, idx) => option(idx + 1, String(year), year))}
-        </div>
-      )
-    }
-    if (kind === 'quality') {
-      return (
-        <div class="category-filter-dropdown" onClick={(event) => event.stopPropagation()}>
-          {option(0, t.allQualities)}
-          {option(1, t.filter4k)}
-        </div>
-      )
-    }
-    if (kind === 'kp' || kind === 'imdb') {
-      return (
-        <div class="category-filter-dropdown" onClick={(event) => event.stopPropagation()}>
-          {option(0, t.ratingAny)}
-          {RATING_OPTIONS.map((rating, idx) => option(idx + 1, ratingLabel(rating, t), rating))}
-        </div>
-      )
-    }
-    if (kind === 'finished') {
-      return (
-        <div class="category-filter-dropdown" onClick={(event) => event.stopPropagation()}>
-          {option(0, t.finishedAny)}
-          {option(1, t.finishedOnly)}
-        </div>
-      )
-    }
-    return null
-  }
-
-  const filterDefs: { kind: FilterKind; label: string; value: string }[] = [
-    { kind: 'genre', label: t.genre, value: selectedGenreTitle || t.allGenres },
-    { kind: 'country', label: t.country, value: selectedCountryTitle || t.allCountries },
-    { kind: 'sort', label: t.sort, value: selectedSortLabel },
-    { kind: 'year', label: t.year, value: selectedYear ? String(selectedYear) : t.allYears },
-    { kind: 'quality', label: t.quality, value: only4k ? t.filter4k : t.allQualities },
-    { kind: 'kp', label: t.filterKp, value: ratingLabel(kpRatingFrom, t) },
-    { kind: 'imdb', label: t.filterImdb, value: ratingLabel(imdbRatingFrom, t) },
-    ...(supportsFinished
-      ? [{ kind: 'finished' as const, label: t.filterFinished, value: finishedOnly ? t.finishedOnly : t.finishedAny }]
-      : []),
-  ]
+  const gridFocused = focusArea === 'grid'
+  const focusedItem = status === 'ready' ? items[focusedIndex] : undefined
 
   return (
     <GridScreen
       title={title}
-      loading={false}
+      count={total > 0 && items.length > 0 ? `${t.catalogTotal}: ${total}` : undefined}
+      loading={status === 'loading'}
       items={items}
       focusedIndex={focusedIndex}
+      gridFocused={gridFocused}
       itemsPerRow={itemsPerRow}
       scrollToFocused={scrollWithFocus}
+      onEndReached={() => { if (more === 'idle') void loadMore() }}
       renderItem={(item, index, focused) => (
         <MovieCard
           movie={item}
@@ -593,38 +462,35 @@ export function CategoryScreen({
           onSelect={() => onSelectItem(item.id, item)}
         />
       )}
-      getItemKey={(item) => item.id}
-      emptyMessage={t.errorNoItems}
+      getItemKey={item => item.id}
+      message={(status === 'error' || isEmpty) && (
+        <GridMessage
+          message={status === 'error' ? t.errorLoading : narrowed ? t.catalogEmpty : t.errorNoItems}
+          action={isEmpty && narrowed ? t.catalogResetFilters : t.retry}
+          focused={gridFocused}
+          onAction={runMessageAction}
+          onHover={() => setFocusArea('grid')}
+        />
+      )}
       containerRef={containerRef}
       cardWidth={cardWidth}
+      trailing={showFilters && <KeyHint color="yellow" label={t.catalogFilters} />}
       header={showFilters && (
-        <div class="category-filters">
-          {filterDefs.map((filter, index) => (
-            <div
-              key={filter.kind}
-              class={`category-filter ${focusArea === 'filter' && filterFocusIndex === index ? 'focused' : ''}`}
-              onMouseEnter={() => {
-                setFocusArea('filter')
-                setFilterFocusIndex(index)
-              }}
-              onClick={() => {
-                setFocusArea('filter')
-                setFilterFocusIndex(index)
-                openDropdown(filter.kind)
-              }}
-            >
-              <span class="category-filter-label">{filter.label}:</span>
-              <span class="category-filter-value">{filter.value}</span>
-              {renderDropdown(filter.kind)}
-            </div>
-          ))}
+        <FilterBar
+          filters={filterDefs}
+          bar={bar}
+          focused={focusArea === 'filter'}
+          onFocus={() => setFocusArea('filter')}
+        />
+      )}
+      footer={more !== 'idle' && (
+        <div class="category-loading-more" role="status">
+          {more === 'loading' && <div class="category-spinner-small" />}
+          <span>{more === 'loading' ? t.loadingMore : t.catalogMoreFailed}</span>
         </div>
       )}
-      footer={loadingMore && (
-        <div class="category-loading-more">
-          <div class="category-spinner-small" />
-          <span>{t.loadingMore}</span>
-        </div>
+      aside={showFilters && (
+        <div class="category-aside">{focusedItem && <TitleInfo item={focusedItem} />}</div>
       )}
     />
   )

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ComponentChildren, RefObject } from 'preact'
+import { useGlideScroll } from '../hooks/useGlideScroll'
 
 interface VirtualGridProps<T> {
   items: T[]
@@ -16,7 +17,19 @@ interface VirtualGridProps<T> {
   scrollContainerRef?: RefObject<HTMLElement>
   /** When false, skip auto-scroll (pointer hover must not edge-cascade). */
   scrollToFocused?: boolean
+  /**
+   * Keep the focused row at this distance from the top of the scroller, so
+   * focus stands still and the content moves. Without it the grid scrolls only
+   * as far as needed to show the row.
+   */
+  anchorOffset?: number
+  /** The last rows are near (by focus or by scrolling): load the next page. */
+  onEndReached?: () => void
 }
+
+const EDGE_PAD = 24
+/** Rows left below when the next page is requested. */
+const END_ROWS = 3
 
 function resolveScrollContainer(
   root: HTMLElement | null,
@@ -34,50 +47,59 @@ export function VirtualGrid<T>({
   itemsPerRow,
   itemHeight = 420,
   // Items kept mounted above and below the viewport (rounded up to whole rows).
-  // 48 meant ~8 extra rows each way on a 6-column grid: ~110 mounted cards for
-  // ~15 visible ones, all diffed on every focus move.
-  renderBuffer = 24,
+  renderBuffer = 14,
   renderItem,
   getItemKey,
   containerClass = 'category-grid',
   emptyMessage,
   cardWidth,
   scrollContainerRef,
-  scrollToFocused = true
+  scrollToFocused = true,
+  anchorOffset,
+  onEndReached
 }: VirtualGridProps<T>) {
   const [measuredRowHeight, setMeasuredRowHeight] = useState(0)
   const rowHeight = measuredRowHeight || itemHeight
+  const rowHeightRef = useRef(rowHeight)
+  rowHeightRef.current = rowHeight
   const rootRef = useRef<HTMLDivElement>(null)
-  const [scrollMetrics, setScrollMetrics] = useState({ top: 0, height: 800 })
+  // Whole rows, not pixels: scrolling re-renders the grid only when a row
+  // enters or leaves the viewport, not on every animation frame.
+  const [visibleRows, setVisibleRows] = useState({ first: 0, last: 2 })
+  const glideTo = useGlideScroll()
+  const isEmpty = items.length === 0
 
-  // Stale row height after side-menu expand makes totalHeight too small → sections overlap.
+  // Stale row height after a layout change makes totalHeight too small → sections overlap.
   useEffect(() => {
     setMeasuredRowHeight(0)
   }, [itemsPerRow, cardWidth])
 
-  // Virtualize from scroll position so wheel/pointer scroll works on large lists.
-  useEffect(() => {
+  const syncVisibleRows = useCallback(() => {
     const root = rootRef.current
     const container = resolveScrollContainer(root, scrollContainerRef)
+    if (!root || !container) return
+    // The grid may start below other content of the same scroller.
+    const above = container.getBoundingClientRect().top - root.getBoundingClientRect().top
+    const height = container.clientHeight || 800
+    const first = Math.max(0, Math.floor(above / rowHeightRef.current))
+    const last = Math.max(first + 1, Math.ceil((above + height) / rowHeightRef.current))
+    setVisibleRows(prev => (prev.first === first && prev.last === last ? prev : { first, last }))
+  }, [scrollContainerRef])
+
+  useEffect(() => {
+    const container = resolveScrollContainer(rootRef.current, scrollContainerRef)
     if (!container) return
 
     let frame = 0
-    const sync = () => {
-      frame = 0
-      setScrollMetrics(prev => {
-        const top = container.scrollTop
-        const height = container.clientHeight || 800
-        if (prev.top === top && prev.height === height) return prev
-        return { top, height }
+    const onScroll = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        syncVisibleRows()
       })
     }
 
-    const onScroll = () => {
-      if (frame) return
-      frame = window.requestAnimationFrame(sync)
-    }
-
-    sync()
+    syncVisibleRows()
     container.addEventListener('scroll', onScroll)
     window.addEventListener('resize', onScroll)
     window.addEventListener('kpuppy-content-resize', onScroll)
@@ -87,92 +109,81 @@ export function VirtualGrid<T>({
       window.removeEventListener('resize', onScroll)
       window.removeEventListener('kpuppy-content-resize', onScroll)
     }
-  }, [scrollContainerRef, items.length, itemsPerRow, cardWidth])
-
-  const getVisibleRange = useCallback(() => {
-    const bufferRows = Math.ceil(renderBuffer / itemsPerRow)
-    const totalRows = Math.max(1, Math.ceil(items.length / itemsPerRow))
-    let startRow = Math.max(0, Math.floor(scrollMetrics.top / rowHeight) - bufferRows)
-    let endRow = Math.min(
-      totalRows,
-      Math.ceil((scrollMetrics.top + scrollMetrics.height) / rowHeight) + bufferRows
-    )
-    // Keep the focused cell mounted for D-pad / scroll-into-view, without
-    // expanding to the entire list when focus is far from the viewport.
-    const focusedRow = Math.floor(Math.max(0, Math.min(focusedIndex, Math.max(0, items.length - 1))) / itemsPerRow)
-    if (focusedRow < startRow) startRow = Math.max(0, focusedRow - bufferRows)
-    if (focusedRow >= endRow) endRow = Math.min(totalRows, focusedRow + bufferRows + 1)
-    const startIndex = startRow * itemsPerRow
-    const endIndex = Math.min(items.length, endRow * itemsPerRow)
-    return { startIndex, endIndex, startRow }
-  }, [focusedIndex, itemsPerRow, items.length, renderBuffer, rowHeight, scrollMetrics.height, scrollMetrics.top])
+  }, [scrollContainerRef, syncVisibleRows, isEmpty, rowHeight, itemsPerRow, cardWidth])
 
   useEffect(() => {
     const root = rootRef.current
-    if (!root || items.length === 0) return
+    if (!root || isEmpty) return
 
     const cells = root.querySelectorAll('[data-category-index]')
+    let measured = 0
     if (cells.length > itemsPerRow) {
-      const firstRowTop = cells[0].getBoundingClientRect().top
-      const secondRowTop = cells[itemsPerRow].getBoundingClientRect().top
-      const measured = secondRowTop - firstRowTop
-      if (measured > 0 && Math.abs(measured - rowHeight) > 1) {
-        setMeasuredRowHeight(measured)
-      }
+      measured = cells[itemsPerRow].getBoundingClientRect().top - cells[0].getBoundingClientRect().top
     } else if (cells.length > 0) {
-      const measured = cells[0].getBoundingClientRect().height + 32
-      if (measured > 32 && Math.abs(measured - rowHeight) > 1) {
-        setMeasuredRowHeight(measured)
-      }
+      const height = cells[0].getBoundingClientRect().height
+      if (height > 0) measured = height + 32
     }
-  }, [focusedIndex, itemsPerRow, rowHeight, items.length, cardWidth, scrollMetrics.top])
+    if (measured > 0 && Math.abs(measured - rowHeight) > 1) setMeasuredRowHeight(measured)
+  }, [itemsPerRow, rowHeight, items.length, cardWidth, isEmpty, visibleRows])
 
-  // Keep the same row under the viewport when measured height replaces the estimate.
-  const appliedHeightRef = useRef(itemHeight)
+  const positionedRef = useRef({ index: -1, rowHeight })
   useLayoutEffect(() => {
-    const next = measuredRowHeight || itemHeight
-    const prev = appliedHeightRef.current
-    if (prev > 0 && Math.abs(next - prev) > 1) {
-      const container = resolveScrollContainer(rootRef.current, scrollContainerRef)
-      if (container) {
-        container.scrollTop = container.scrollTop * (next / prev)
-      }
-    }
-    appliedHeightRef.current = next
-  }, [measuredRowHeight, itemHeight, scrollContainerRef])
-
-  useEffect(() => {
-    if (!scrollToFocused) return
+    const previous = positionedRef.current
+    positionedRef.current = { index: focusedIndex, rowHeight }
     const root = rootRef.current
-    if (!root || items.length === 0) return
-
     const container = resolveScrollContainer(root, scrollContainerRef)
-    if (!container) return
+    if (!root || !container || isEmpty) return
 
-    const focusedCell = root.querySelector(`[data-category-index="${focusedIndex}"]`) as HTMLElement
-    if (!focusedCell) return
-
-    const containerTop = container.getBoundingClientRect().top
-    const cellRect = focusedCell.getBoundingClientRect()
-    const cellTop = cellRect.top - containerTop + container.scrollTop
-    const cellBottom = cellTop + cellRect.height
-    const viewTop = container.scrollTop
-    const viewBottom = viewTop + container.clientHeight
-    const pad = 24
-
-    if (cellTop < viewTop + pad) {
-      container.scrollTop = Math.max(0, cellTop - pad)
-    } else if (cellBottom > viewBottom - pad) {
-      container.scrollTop = cellBottom - container.clientHeight + pad
+    if (!scrollToFocused) {
+      // Keep the same row under the viewport when the real height replaces the estimate.
+      if (Math.abs(rowHeight - previous.rowHeight) > 1) {
+        container.scrollTop = container.scrollTop * (rowHeight / previous.rowHeight)
+      }
+      return
     }
-  }, [focusedIndex, itemsPerRow, rowHeight, items.length, cardWidth, scrollContainerRef, scrollToFocused])
 
-  if (items.length === 0 && emptyMessage) {
+    const cell = root.querySelector(`[data-category-index="${focusedIndex}"]`)
+    if (!cell) return
+    const cellRect = cell.getBoundingClientRect()
+    const viewTop = container.scrollTop
+    const cellTop = cellRect.top - container.getBoundingClientRect().top + viewTop
+    // Only a moving focus glides; first positioning and re-layout snap.
+    const snap = previous.index < 0 || previous.index === focusedIndex
+
+    if (anchorOffset !== undefined) {
+      glideTo(container, cellTop - anchorOffset, snap)
+    } else if (cellTop < viewTop + EDGE_PAD) {
+      glideTo(container, cellTop - EDGE_PAD, snap)
+    } else if (cellTop + cellRect.height > viewTop + container.clientHeight - EDGE_PAD) {
+      glideTo(container, cellTop + cellRect.height - container.clientHeight + EDGE_PAD, snap)
+    }
+    // items.length is left out on purpose: an appended page must not pull a
+    // list scrolled by the wheel back to the focused card.
+  }, [focusedIndex, itemsPerRow, rowHeight, isEmpty, cardWidth, scrollContainerRef, scrollToFocused, anchorOffset, glideTo])
+
+  const totalRows = Math.max(1, Math.ceil(items.length / itemsPerRow))
+  const focusedRow = Math.floor(Math.max(0, Math.min(focusedIndex, items.length - 1)) / itemsPerRow)
+
+  const onEndReachedRef = useRef(onEndReached)
+  onEndReachedRef.current = onEndReached
+  const nearEnd = Math.max(visibleRows.last, focusedRow + 1) >= totalRows - END_ROWS
+  useEffect(() => {
+    if (nearEnd && !isEmpty) onEndReachedRef.current?.()
+  }, [nearEnd, isEmpty, items.length])
+
+  if (isEmpty && emptyMessage) {
     return <div class="category-empty">{emptyMessage}</div>
   }
 
-  const { startIndex, endIndex, startRow } = getVisibleRange()
-  const visibleItems = items.slice(startIndex, endIndex)
+  const bufferRows = Math.ceil(renderBuffer / itemsPerRow)
+  let startRow = Math.max(0, Math.min(visibleRows.first, totalRows - 1) - bufferRows)
+  let endRow = Math.min(totalRows, visibleRows.last + bufferRows)
+  // Keep the focused cell mounted for D-pad / scroll-into-view, without
+  // expanding to the entire list when focus is far from the viewport.
+  if (focusedRow < startRow) startRow = Math.max(0, focusedRow - bufferRows)
+  if (focusedRow >= endRow) endRow = Math.min(totalRows, focusedRow + bufferRows + 1)
+  const startIndex = startRow * itemsPerRow
+  const visibleItems = items.slice(startIndex, endRow * itemsPerRow)
   const totalHeight = Math.ceil(items.length / itemsPerRow) * rowHeight
 
   return (

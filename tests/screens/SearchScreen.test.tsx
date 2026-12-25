@@ -11,7 +11,8 @@ vi.mock('../../src/api/kinopub', () => ({
   getContentTypes: vi.fn(),
 }))
 
-vi.mock('../../src/storage', () => ({
+vi.mock('../../src/storage', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/storage')>(),
   getContentTypesCache: vi.fn(() => null),
   saveContentTypesCache: vi.fn(),
 }))
@@ -254,6 +255,146 @@ describe('SearchScreen', () => {
           type: 'movie'
         })
       })
+    })
+  })
+
+  describe('remote control', () => {
+    const KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461 }
+    const input = () => document.querySelector('.search-query-input') as HTMLInputElement
+    const press = (...keys: number[]) => keys.forEach(keyCode => {
+      act(() => { fireEvent.keyDown(document.activeElement || document, { keyCode }) })
+    })
+    const isTyping = () => document.activeElement === input()
+    const focusedTitle = () => document.querySelector('.movie-card.focused .movie-card-title')?.textContent
+    const fieldFocused = () => document.querySelector('.search-input-container.focused') !== null
+    const stored = () => JSON.parse(localStorage.getItem('kpuppy_recent_searches') || '[]')
+
+    function serve(count: number) {
+      vi.mocked(kinopub.searchItems).mockImplementation(async ({ q, page = 1 }) => ({
+        items: Array.from({ length: count }, (_, i) => ({
+          id: i, title: `${q} ${i}`, type: 'movie', year: 2000 + i % 20, plot: '',
+          posters: { small: '', medium: '', big: '' },
+          rating: 0, imdbRating: 0, kinopoiskRating: 0, ratingPercentage: 0, quality: 0, views: 0
+        })).slice((page - 1) * 48, page * 48),
+        pagination: { current: page, total: Math.ceil(count / 48), totalItems: count, perpage: 48 }
+      }))
+    }
+
+    beforeEach(() => localStorage.clear())
+
+    it('opens the keyboard at once only for an empty search', async () => {
+      serve(20)
+      const empty = renderWithI18n(<SearchScreen {...mockProps} />)
+      await waitFor(() => expect(isTyping()).toBe(true))
+      empty.unmount()
+
+      renderWithI18n(<SearchScreen {...mockProps} initialQuery="dune" />)
+      await waitFor(() => expect(focusedTitle()).toBe('dune 0'))
+      expect(isTyping()).toBe(false)
+    })
+
+    it('returns from results to the field without the keyboard until OK', async () => {
+      serve(20)
+      renderWithI18n(<SearchScreen {...mockProps} initialQuery="dune" />)
+      await waitFor(() => expect(focusedTitle()).toBe('dune 0'))
+      const node = input()
+
+      press(KEY.DOWN, KEY.BACK)
+      expect(focusedTitle()).toBe('dune 0')
+      press(KEY.BACK)
+      expect(fieldFocused()).toBe(true)
+      expect(isTyping()).toBe(false)
+      press(KEY.OK)
+      expect(isTyping()).toBe(true)
+      expect(input()).toBe(node)
+      press(KEY.BACK)
+      expect(isTyping()).toBe(false)
+      expect(mockProps.onBack).not.toHaveBeenCalled()
+      press(KEY.BACK)
+      expect(mockProps.onBack).toHaveBeenCalledTimes(1)
+    })
+
+    it('moves the caret inside the text and leaves only at its edges', async () => {
+      serve(20)
+      renderWithI18n(<SearchScreen {...mockProps} initialQuery="abc" />)
+      await waitFor(() => expect(focusedTitle()).toBe('abc 0'))
+      press(KEY.UP, KEY.OK)
+      input().setSelectionRange(1, 1)
+
+      press(KEY.LEFT)
+      expect(input().selectionStart).toBe(0)
+      expect(mockProps.onNavigateToMenu).not.toHaveBeenCalled()
+      press(KEY.LEFT)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+      press(KEY.RIGHT, KEY.RIGHT, KEY.RIGHT)
+      expect(input().selectionStart).toBe(3)
+      expect(isTyping()).toBe(true)
+      press(KEY.RIGHT)
+      expect(document.querySelector('.category-filter.focused')).not.toBeNull()
+      expect(isTyping()).toBe(false)
+    })
+
+    it('goes to the results on Enter, but not when text follows it', async () => {
+      serve(20)
+      renderWithI18n(<SearchScreen {...mockProps} initialQuery="dune" />)
+      await waitFor(() => expect(focusedTitle()).toBe('dune 0'))
+      press(KEY.UP, KEY.OK)
+
+      press(KEY.OK)
+      fireEvent.input(input(), { target: { value: 'dune 2' } })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)) })
+      expect(isTyping()).toBe(true)
+
+      await screen.findByText('dune 2 0')
+      press(KEY.OK)
+      await waitFor(() => expect(focusedTitle()).toBe('dune 2 0'))
+      expect(isTyping()).toBe(false)
+    })
+
+    it('loads more than the first page while scrolling', async () => {
+      serve(60)
+      renderWithI18n(<SearchScreen {...mockProps} initialQuery="dune" />)
+      await waitFor(() => expect(focusedTitle()).toBe('dune 0'))
+      expect(kinopub.searchItems).toHaveBeenCalledTimes(1)
+
+      press(KEY.DOWN, KEY.DOWN, KEY.DOWN, KEY.DOWN)
+      await waitFor(() => expect(kinopub.searchItems).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'dune', page: 2 })))
+      await act(async () => {})
+      press(KEY.DOWN, KEY.DOWN, KEY.DOWN, KEY.DOWN, KEY.DOWN)
+      expect(focusedTitle()).toBe('dune 54')
+      expect(kinopub.searchItems).toHaveBeenCalledTimes(2)
+    })
+
+    it('returns to the field when nothing was found', async () => {
+      renderWithI18n(<SearchScreen {...mockProps} initialQuery="zzzz" />)
+      await screen.findByText('No results found')
+      expect(fieldFocused()).toBe(true)
+    })
+
+    it('remembers a query that led to a title, repeats it and removes it', async () => {
+      serve(20)
+      const first = renderWithI18n(
+        <SearchScreen {...mockProps} initialState={{ query: 'nolan', field: 'director', type: null }} />
+      )
+      await waitFor(() => expect(focusedTitle()).toBe('nolan 0'))
+      expect(stored()).toEqual([])
+      press(KEY.OK)
+      expect(stored()).toEqual([{ query: 'nolan', field: 'director' }])
+      first.unmount()
+
+      renderWithI18n(<SearchScreen {...mockProps} />)
+      await waitFor(() => expect(isTyping()).toBe(true))
+      press(KEY.DOWN)
+      expect(document.querySelector('.search-recent-query.focused')?.textContent).toContain('nolan')
+      press(KEY.OK)
+      await waitFor(() => expect(focusedTitle()).toBe('nolan 0'))
+      expect(kinopub.searchItems).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'nolan', field: 'director' }))
+
+      fireEvent.input(input(), { target: { value: '' } })
+      press(KEY.UP, KEY.DOWN, KEY.RIGHT, KEY.OK)
+      expect(stored()).toEqual([])
+      expect(document.querySelector('.search-recent')).toBeNull()
+      expect(fieldFocused()).toBe(true)
     })
   })
 })
