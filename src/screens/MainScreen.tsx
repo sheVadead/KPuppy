@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'preact/hooks'
 import { getItems, getFreshItems, getWatching, monthAgoUnix, MovieItem, ItemsParams } from '../api/kinopub'
 import { getLocalSettings, getTokens } from '../storage'
+import { useCalmValue } from '../hooks/useCalmValue'
 import { MovieRow } from '../components/MovieRow'
 import { Stage } from '../components/Stage'
 import { useKeyboardNavigation, useScrollToFocused, useWheelScroll, KEY_CODES } from '../hooks'
@@ -232,6 +233,9 @@ function mergeFirstPage(row: ContentRow, fresh: RowPage, focusedId?: number): Co
   return unchanged || losesFocus ? row : next
 }
 
+/** Pause after the last key before a distant shelf is built. */
+const PREPARE_AFTER_MS = 400
+
 export function MainScreen({
   onBack,
   onSelectItem,
@@ -276,6 +280,11 @@ export function MainScreen({
   const { row: focusedRow, col: focusedCol } = resolveFocus(rows, focus)
   const activeRow = rows[focusedRow]
   const focusedItem = activeRow?.items[focusedCol] || null
+  const stage = useMemo(
+    () => ({ item: focusedItem, continuing: Boolean(activeRow?.isWatching) }),
+    [focusedItem, activeRow?.isWatching]
+  )
+  const calmStage = useCalmValue(stage)
 
   useEffect(() => {
     if (activeRow) colMemory.current[activeRow.id] = focusedCol
@@ -498,7 +507,7 @@ export function MainScreen({
     enabled: anyReady
   })
 
-  // Shelves that have their cards: from one screen above the viewport to one
+  // Shelves that have their posters: from one screen above the viewport to one
   // below. Grows only; all of them if nothing is measurable.
   const [liveRows, setLiveRows] = useState({ from: focusedRow - 1, to: focusedRow + 2 })
   const focusedRowRef = useRef(focusedRow)
@@ -558,6 +567,20 @@ export function MainScreen({
     }
   }, [anyReady, measureLiveRows])
 
+  // Build the remaining shelves one by one while no key is pressed (posters
+  // still wait for liveRows), so that scrolling down does not have to.
+  const [prepared, setPrepared] = useState<Record<string, true>>({})
+  const isDistant = (row: ContentRow, index: number) =>
+    row.items.length > 0 && (index < liveRows.from || index > liveRows.to)
+  const nextToPrepare = rows.find((row, index) => isDistant(row, index) && !prepared[row.id])?.id
+  useEffect(() => {
+    if (!nextToPrepare || !isActive) return
+    const timer = window.setTimeout(() => {
+      setPrepared(prev => ({ ...prev, [nextToPrepare]: true }))
+    }, PREPARE_AFTER_MS)
+    return () => window.clearTimeout(timer)
+  }, [nextToPrepare, isActive, focusedRow, focusedCol])
+
   /** The wheel scrolls the shelves also while the cursor is on the stage. */
   const onStageWheel = (event: WheelEvent) => {
     rowsContainerRef.current?.dispatchEvent(new WheelEvent('wheel', {
@@ -572,9 +595,9 @@ export function MainScreen({
       {anyReady && (
         <div onWheel={onStageWheel}>
           <Stage
-            item={focusedItem}
+            item={calmStage.item}
             isActive={isActive}
-            continueHint={activeRow?.isWatching ? t.homeContinueHint : undefined}
+            continueHint={calmStage.continuing ? t.homeContinueHint : undefined}
             onOpen={() => {
               if (focusedItem) onSelectItem(focusedItem.id, focusedItem)
             }}
@@ -594,7 +617,8 @@ export function MainScreen({
                   title={t[row.titleKey]}
                   movies={row.items}
                   loading={row.loading}
-                  deferred={row.items.length > 0 && (rowIndex < liveRows.from || rowIndex > liveRows.to)}
+                  deferred={isDistant(row, rowIndex) && !prepared[row.id]}
+                  loadImages={!isDistant(row, rowIndex)}
                   focusedIndex={rowIndex === focusedRow ? focusedCol : null}
                   scrollToFocused={scrollWithFocus && rowIndex === focusedRow}
                   total={row.total || (row.hasMore ? 0 : row.items.length)}

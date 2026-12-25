@@ -469,8 +469,13 @@ describe('CategoryScreen', () => {
       await renderReady()
       await waitFor(() => expect(kinopub.getItem).toHaveBeenCalledWith(0))
 
-      press(KEY.RIGHT, KEY.RIGHT, KEY.RIGHT)
-      expect(document.querySelector('.title-info-name')?.textContent).toBe('Movie 3')
+      // The first press shows at once; a fast run only its last title.
+      const name = () => document.querySelector('.title-info-name')?.textContent
+      press(KEY.RIGHT)
+      expect(name()).toBe('Movie 1')
+      press(KEY.RIGHT, KEY.RIGHT)
+      expect(name()).toBe('Movie 1')
+      await waitFor(() => expect(name()).toBe('Movie 3'))
       expect(kinopub.getItem).toHaveBeenCalledTimes(1)
       await waitFor(() => expect(kinopub.getItem).toHaveBeenLastCalledWith(3))
       expect(kinopub.getItem).toHaveBeenCalledTimes(2)

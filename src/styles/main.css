@@ -25,6 +25,7 @@
 
 .home-shelf {
   height: 430px;
+  contain: layout style paint;
   opacity: 0.42;
   transition: opacity 180ms linear;
 }

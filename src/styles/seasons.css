@@ -6,7 +6,7 @@
   cursor: pointer;
 }
 
-.episode-card::before {
+.episode-card.focused::before {
   content: '';
   position: absolute;
   top: -8px;
@@ -15,15 +15,10 @@
   left: -8px;
   border-radius: 9px;
   background: var(--lamp);
-  opacity: 0;
 }
 
 .episode-card.focused {
   z-index: 10;
-}
-
-.episode-card.focused::before {
-  opacity: 1;
 }
 
 .episode-thumbnail {

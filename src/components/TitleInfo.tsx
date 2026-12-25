@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { getItem, ItemDetails, MovieItem } from '../api/kinopub'
 import { useDecodedImage } from '../hooks'
+import { useCalmValue } from '../hooks/useCalmValue'
 import { useI18n } from '../i18n'
 import { memo } from '../utils/memo'
 import { cardTitleForLanguage } from './MovieCard'
@@ -133,4 +134,8 @@ function TitleInfoView({ item }: { item: MovieItem }) {
   )
 }
 
-export const TitleInfo = memo(TitleInfoView, (prev, next) => prev.item === next.item)
+const MemoTitleInfo = memo(TitleInfoView, (prev, next) => prev.item === next.item)
+
+export function TitleInfo({ item }: { item: MovieItem }) {
+  return <MemoTitleInfo item={useCalmValue(item)} />
+}
