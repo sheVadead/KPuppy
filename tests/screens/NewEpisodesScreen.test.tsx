@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/preact'
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/preact'
 import { h } from 'preact'
 import { NewEpisodesScreen } from '../../src/screens/NewEpisodesScreen'
 import { I18nProvider } from '../../src/i18n/context'
@@ -115,6 +115,46 @@ describe('NewEpisodesScreen', () => {
         const screen = document.querySelector('.category-screen')
         expect(screen).toBeDefined()
       })
+    })
+  })
+
+  describe('remote control', () => {
+    const press = (keyCode: number) => act(() => { fireEvent.keyDown(document, { keyCode }) })
+
+    it('answers Back while loading', () => {
+      vi.mocked(kinopub.getWatchingSerials).mockImplementation(() => new Promise(() => {}))
+      renderWithI18n(<NewEpisodesScreen {...mockProps} />)
+      press(461)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows how many episodes are new and opens the title', async () => {
+      vi.mocked(kinopub.getWatchingSerials).mockResolvedValue([mockWatchingItem])
+      renderWithI18n(<NewEpisodesScreen {...mockProps} />)
+      await waitFor(() => expect(document.querySelector('.movie-card.focused')).not.toBeNull())
+      expect(document.querySelector('.movie-card-badge')?.textContent).toBe('3 new')
+      press(13)
+      expect(mockProps.onSelectItem).toHaveBeenCalledWith(1, expect.objectContaining({ title: 'Test Series' }))
+      press(461)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+    })
+
+    it('has a focused button when there is nothing new', async () => {
+      renderWithI18n(<NewEpisodesScreen {...mockProps} />)
+      const button = await screen.findByRole('button', { name: 'Open menu' })
+      expect(button.classList.contains('focused')).toBe(true)
+      press(39)
+      press(13)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+    })
+
+    it('retries after an error', async () => {
+      vi.mocked(kinopub.getWatchingSerials).mockRejectedValueOnce(new Error('offline'))
+      renderWithI18n(<NewEpisodesScreen {...mockProps} />)
+      await screen.findByRole('button', { name: 'Retry' })
+      vi.mocked(kinopub.getWatchingSerials).mockResolvedValue([mockWatchingItem])
+      press(13)
+      await waitFor(() => expect(document.querySelector('.movie-card.focused')).not.toBeNull())
     })
   })
 })

@@ -29,4 +29,10 @@ describe('formatUnixDate', () => {
     expect(formatUnixDate(ts, 'uk')).toBe('15.06.2026')
     expect(formatUnixDate(ts, 'en')).toBe('06/15/2026')
   })
+
+  it('pads single digits without String.padStart (Chrome 53)', () => {
+    vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(() => { throw new RangeError() })
+    vi.spyOn(String.prototype, 'padStart').mockImplementation(() => { throw new TypeError('padStart is not a function') })
+    expect(formatUnixDate(Date.UTC(2026, 0, 5) / 1000, 'ru')).toBe('05.01.2026')
+  })
 })
