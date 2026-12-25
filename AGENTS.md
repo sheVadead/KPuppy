@@ -26,3 +26,18 @@ Project-wide performance rules:
 - When a performance change lands, update the status and evidence in
   `docs/PERFORMANCE.md` in the same commit.
 
+
+Branches and builds:
+
+- `main` is the only long-lived branch. It holds every fix, and packages are
+  built only from it.
+- Before starting, fetch `main` and branch from its latest commit. Also check
+  open pull requests: if one holds a newer version than `main`, tell the user
+  before building on the older code.
+- A session's working branch is temporary. Once the work is done and the user
+  agrees, merge it into `main`; do not leave finished fixes on side branches.
+- Merging a new `version` in `package.json` into `main` publishes a public
+  release (see [`docs/RELEASE.md`](docs/RELEASE.md)). Bump it for each release.
+- Never commit or publish `public/similar-db.js`, or a package containing it:
+  IMDb data may not be republished. Personal packages with it go to the user
+  directly. See "Similar in spirit" in `README.md`.
