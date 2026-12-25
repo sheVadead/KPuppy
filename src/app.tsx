@@ -61,9 +61,15 @@ interface PlayerState {
   initialAudioIndex: number
 }
 
+interface ItemStackEntry {
+  itemId: number
+  itemPreview: MovieItem | null
+}
+
 interface NavHistoryEntry {
   itemId: number | null
   itemPreview: MovieItem | null
+  itemStack: ItemStackEntry[]
   selectedMenuId: string
   searchState: SearchScreenState | null
   categoryGenreId: number | null
@@ -75,6 +81,8 @@ interface AppState {
   selectedMenuId: string
   itemId: number | null
   itemPreview: MovieItem | null
+  /** Titles opened one from another ("similar"); Back returns through them. */
+  itemStack: ItemStackEntry[]
   seriesId: number | null
   focusArea: FocusArea
   menuFocusIndex: number
@@ -91,7 +99,9 @@ interface AppState {
    * the webOS system keyboard.
    */
   searchInstance: number
-  /** Stack of previous screens for actor/director drill-down; Back pops. */
+  /** Same idea for category screens opened from a genre chip or via Back. */
+  categoryInstance: number
+  /** Stack of previous screens for actor/director/genre drill-down; Back pops. */
   navHistory: NavHistoryEntry[]
   categoryGenreId: number | null
   categoryFilters: CategoryFilters | null
@@ -137,6 +147,18 @@ function applyReturnTo(state: AppState, saved: ReturnToState): AppState {
   }
 }
 
+function snapshotForHistory(state: AppState): NavHistoryEntry {
+  return {
+    itemId: state.itemId,
+    itemPreview: state.itemPreview,
+    itemStack: state.itemStack,
+    selectedMenuId: state.selectedMenuId,
+    searchState: state.searchState,
+    categoryGenreId: state.categoryGenreId,
+    categoryFilters: state.categoryFilters
+  }
+}
+
 export function App() {
   const { t } = useI18n()
   const [state, setState] = useState<AppState>(() => {
@@ -145,6 +167,7 @@ export function App() {
       selectedMenuId: 'home',
       itemId: null,
       itemPreview: null,
+      itemStack: [],
       seriesId: null,
       focusArea: 'content',
       menuFocusIndex: 0,
@@ -155,6 +178,7 @@ export function App() {
       playerPreparing: false,
       searchState: null,
       searchInstance: 0,
+      categoryInstance: 0,
       navHistory: [],
       categoryGenreId: null,
       categoryFilters: null,
@@ -248,19 +272,38 @@ export function App() {
   }, [handleLogout])
 
   const handleSelectItem = useCallback((itemId: number, preview?: MovieItem) => {
-    setState(prev => ({ ...prev, itemId, itemPreview: preview ?? null }))
+    setState(prev => ({
+      ...prev,
+      itemId,
+      itemPreview: preview ?? null,
+      itemStack: prev.itemId !== null && prev.itemId !== itemId
+        ? [...prev.itemStack, { itemId: prev.itemId, itemPreview: prev.itemPreview }]
+        : prev.itemStack,
+      // A pointer click may open a title while the menu still owns the D-pad.
+      focusArea: 'content'
+    }))
   }, [])
 
   const handleBackFromItem = useCallback(() => {
-    setState(prev => ({ ...prev, itemId: null, seriesId: null, itemPreview: null }))
+    setState(prev => {
+      const previous = prev.itemStack[prev.itemStack.length - 1]
+      return {
+        ...prev,
+        itemId: previous ? previous.itemId : null,
+        itemPreview: previous ? previous.itemPreview : null,
+        itemStack: prev.itemStack.slice(0, -1),
+        seriesId: null,
+        focusArea: 'content'
+      }
+    })
   }, [])
 
   const handleSelectSeries = useCallback((seriesId: number) => {
-    setState(prev => ({ ...prev, seriesId, itemId: null, itemPreview: null }))
+    setState(prev => ({ ...prev, seriesId, itemId: null, focusArea: 'content' }))
   }, [])
 
   const handleBackFromSeries = useCallback(() => {
-    setState(prev => ({ ...prev, itemId: prev.seriesId, seriesId: null, itemPreview: null }))
+    setState(prev => ({ ...prev, itemId: prev.seriesId, seriesId: null, focusArea: 'content' }))
   }, [])
 
   const handleFocusChange = useCallback((screenId: string, row: number, col: number) => {
@@ -278,6 +321,7 @@ export function App() {
       focusArea: 'content',
       itemId: null,
       itemPreview: null,
+      itemStack: [],
       seriesId: null,
       // Drop search/category filters when leaving that section via the menu.
       searchState: menuId === 'search' ? prev.searchState : null,
@@ -292,16 +336,20 @@ export function App() {
     const categoryId = ITEM_TYPE_TO_CATEGORY[itemType] || 'movies'
     setState(prev => ({
       ...prev,
+      navHistory: [...prev.navHistory, snapshotForHistory(prev)],
       itemId: null,
+      itemPreview: null,
+      itemStack: [],
       seriesId: null,
       selectedMenuId: categoryId,
       menuFocusIndex: getMenuIndexById(categoryId),
       categoryGenreId: genreId,
       categoryFilters: { ...DEFAULT_CATEGORY_FILTERS, genreId },
+      categoryInstance: prev.categoryInstance + 1,
       searchState: null,
-      navHistory: [],
       focusArea: 'content'
     }))
+    screenFocusRef.current = { ...screenFocusRef.current, [categoryId]: { row: 0, col: 0 } }
   }, [])
 
   const handleCategoryFiltersChange = useCallback((filters: CategoryFilters) => {
@@ -326,21 +374,14 @@ export function App() {
 
   const pushPersonSearch = useCallback((name: string, field: 'actor' | 'director') => {
     setState(prev => {
-      const entry: NavHistoryEntry = {
-        itemId: prev.itemId,
-        itemPreview: prev.itemPreview,
-        selectedMenuId: prev.selectedMenuId,
-        searchState: prev.searchState,
-        categoryGenreId: prev.categoryGenreId,
-        categoryFilters: prev.categoryFilters
-      }
       // Only push when leaving a real screen (item or an earlier search).
       const shouldPush = prev.itemId != null || prev.searchState != null
       return {
         ...prev,
-        navHistory: shouldPush ? [...prev.navHistory, entry] : prev.navHistory,
+        navHistory: shouldPush ? [...prev.navHistory, snapshotForHistory(prev)] : prev.navHistory,
         itemId: null,
         itemPreview: null,
+        itemStack: [],
         seriesId: null,
         selectedMenuId: 'search',
         menuFocusIndex: getMenuIndexById('search'),
@@ -371,6 +412,7 @@ export function App() {
           focusArea: 'content',
           itemId: null,
           itemPreview: null,
+          itemStack: [],
           seriesId: null,
           searchState: null,
           navHistory: [],
@@ -387,12 +429,14 @@ export function App() {
         menuFocusIndex: getMenuIndexById(target.selectedMenuId),
         itemId: target.itemId,
         itemPreview: target.itemPreview,
+        itemStack: target.itemStack,
         seriesId: null,
         searchState: target.searchState,
         // Remount search when restoring a previous query from the stack.
         searchInstance: target.selectedMenuId === 'search'
           ? prev.searchInstance + 1
           : prev.searchInstance,
+        categoryInstance: prev.categoryInstance + 1,
         navHistory,
         categoryGenreId: target.categoryGenreId,
         categoryFilters: target.categoryFilters,
@@ -897,7 +941,8 @@ export function App() {
         const categoryFocus = screenFocusRef.current[state.selectedMenuId] || { row: 0, col: 0 }
         return (
           <CategoryScreen
-            key={state.selectedMenuId}
+            key={`${state.selectedMenuId}-${state.categoryInstance}`}
+            onBack={state.navHistory.length > 0 ? handleBackFromSearch : handleNavigateToMenu}
             categoryId={state.selectedMenuId}
             title={title}
             onSelectItem={handleSelectItem}

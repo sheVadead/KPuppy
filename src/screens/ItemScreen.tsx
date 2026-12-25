@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useMemo, useReducer, useRef } from 'preact/hooks'
+import { useEffect, useCallback, useMemo, useReducer, useRef, useState } from 'preact/hooks'
 import { getItem, getMediaLinks, getSimilarItems, getBookmarkFolders, getItemFolders, addToBookmark, removeFromBookmark, toggleWatchlist, isItemInWatchlist, ItemDetails as ItemDetailsType, MovieItem, BookmarkFolder } from '../api/kinopub'
 import { loadSpiritItems } from '../api/spiritSimilar'
 import { getLocalSettings } from '../storage'
@@ -197,6 +197,8 @@ function itemScreenReducer(state: ItemScreenState, action: ItemScreenAction): It
 export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrailer, onSelectSeries, onSelectItem, onSelectGenre, onSelectActor, onSelectDirector, onNavigateToMenu, isActive }: ItemScreenProps) {
   const { t } = useI18n()
   const [state, dispatch] = useReducer(itemScreenReducer, initialState)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [playWhenLoaded, setPlayWhenLoaded] = useState(false)
   const { item, loading, error, focusArea, selectedQuality, selectedVideoNumber, dropdownFocusIndex, similarItems, similarSettled, spiritItems, similarFocusIndex, metaFocusIndex, watchlistLoading, showFolderDialog, folders, itemFolderIds, folderFocusIndex, isWatching, watchingToggleLoading, detailsExpanded } = state
   const detailsPageRef = useRef<HTMLElement>(null)
   const bannerCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -340,7 +342,7 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
       cancelled = true
       window.clearTimeout(safetyTimer)
     }
-  }, [itemId, t.errorLoading])
+  }, [itemId, t.errorLoading, reloadKey])
 
   const selectedVideo = findVideoByNumber(item?.videos, selectedVideoNumber) || item?.videos?.[0]
   const videoData = selectedVideo || item?.seasons?.[0]?.episodes?.[0]
@@ -359,7 +361,8 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
     if (!item) {
       if (!preview) return
       const seriesLike = preview.type === 'serial' || preview.type === 'docuserial' || preview.type === 'tvshow'
-      if (seriesLike) onSelectSeries(itemId)
+      // Which episode comes next is known only after loading: play it then.
+      if (seriesLike) setPlayWhenLoaded(true)
       else onPlay(itemId)
       return
     }
@@ -377,6 +380,13 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
       onPlay(itemId, undefined, undefined, options)
     }
   }, [item, preview, itemId, onPlay, onSelectSeries, selectedQuality, selectedVideoNumber, movieVersions, continueAction])
+
+  useEffect(() => { setPlayWhenLoaded(false) }, [itemId])
+  useEffect(() => {
+    if (!playWhenLoaded || !item || item.id !== itemId) return
+    setPlayWhenLoaded(false)
+    if (isActive) handleContinuePlay()
+  }, [playWhenLoaded, item, itemId, isActive, handleContinuePlay])
 
   const selectMovieVersion = useCallback((videoNumber: number) => {
     const video = findVideoByNumber(item?.videos, videoNumber)
@@ -787,7 +797,7 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
     return {
       onBack,
       onUp: () => {
-        if (focusArea === 'play' && availableQualities.length > 1) {
+        if (focusArea === 'play' && !hasSeries && availableQualities.length > 1) {
           const currentIdx = availableQualities.indexOf(selectedQuality || '')
           dispatch({ type: 'SET_DROPDOWN_FOCUS_INDEX', index: Math.max(0, currentIdx) })
           dispatch({ type: 'SET_FOCUS_AREA', area: 'qualitySelect' })
@@ -846,7 +856,14 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
     }
   }, [item, preview, focusArea, availableQualities, dropdownFocusIndex, selectedQuality, selectedVideoNumber, movieVersions, selectMovieVersion, onBack, onNavigateToMenu, handlePlayOrSelect, handleOpenFolderDialog, handleToggleFolder, handleToggleWatching, similarItems, spiritItems, similarFocusIndex, similarCount, spiritCount, similarPerRow, metaFocusIndex, genres, cast, activeCast, onSelectItem, onSelectGenre, onSelectActor, showFolderDialog, folders, folderFocusIndex, onPlayTrailer, t, itemId, detailsExpanded, openDetails, closeDetails, scrollDetailsBy, scrollDetailsToTop])
 
-  useKeyboardNavigation(handlers, isActive && !!(item || preview))
+  const hasShell = !!(item || preview)
+  // Back and the menu must work even while (or after) the title failed to load.
+  const emptyHandlers = useMemo(() => ({
+    onBack,
+    onLeft: onNavigateToMenu,
+    onEnter: () => { if (error) setReloadKey(key => key + 1) }
+  }), [onBack, onNavigateToMenu, error])
+  useKeyboardNavigation(hasShell ? handlers : emptyHandlers, isActive)
 
   const shell: ItemDetailsType | null = item || (preview
     ? {
@@ -870,7 +887,10 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
     return (
       <div class="item-screen">
         <div class="item-loading">
-          <span style={{ color: '#e50914' }}>{error || t.errorLoading}</span>
+          <span class="item-error-text">{error || t.errorLoading}</span>
+          <button type="button" class="item-button item-button-primary focused" onClick={() => setReloadKey(key => key + 1)}>
+            {t.retry}
+          </button>
         </div>
       </div>
     )

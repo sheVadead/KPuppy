@@ -29,7 +29,9 @@ export function createGridNavigationHandlers({
         setFocusedIndex(Math.max(0, focusedIndex - 1))
       }
     },
-    onRight: () => setFocusedIndex(Math.min(itemCount - 1, focusedIndex + 1)),
+    onRight: () => {
+      if (itemCount > 0) setFocusedIndex(Math.min(itemCount - 1, focusedIndex + 1))
+    },
     onUp: () => {
       if (focusedIndex < itemsPerRow && onTopEdge) {
         onTopEdge()
@@ -41,6 +43,9 @@ export function createGridNavigationHandlers({
       const newIndex = focusedIndex + itemsPerRow
       if (newIndex < itemCount) {
         setFocusedIndex(newIndex)
+      } else if (Math.floor(focusedIndex / itemsPerRow) < Math.floor((itemCount - 1) / itemsPerRow)) {
+        // The next row exists but is shorter: land on its last card.
+        setFocusedIndex(itemCount - 1)
       } else {
         onBottomEdge?.()
       }

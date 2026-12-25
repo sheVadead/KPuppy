@@ -36,6 +36,8 @@ interface CategoryScreenProps {
   title: string
   onSelectItem: (itemId: number, preview?: MovieItem) => void
   onNavigateToMenu: () => void
+  /** Back outside a dropdown; defaults to opening the menu. */
+  onBack?: () => void
   isActive: boolean
   initialFocusIndex?: number
   onFocusChange?: (index: number) => void
@@ -105,6 +107,7 @@ export function CategoryScreen({
   title,
   onSelectItem,
   onNavigateToMenu,
+  onBack = onNavigateToMenu,
   isActive,
   initialFocusIndex = 0,
   onFocusChange,
@@ -121,6 +124,7 @@ export function CategoryScreen({
   const [currentPage, setCurrentPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
   const containerRef = useRef<HTMLDivElement>(null)
+  const mountedRef = useRef(false)
   const prevCategoryIdRef = useRef<string>(categoryId)
   const categoryIdRef = useRef(categoryId)
   categoryIdRef.current = categoryId
@@ -204,7 +208,7 @@ export function CategoryScreen({
     }
   }, [showFilters, categoryId])
 
-  const loadItems = useCallback(async (page: number, append: boolean = false) => {
+  const loadItems = useCallback(async (page: number, append: boolean = false, restoreIndex: number = 0) => {
     if (page > 1) {
       setLoadingMore(true)
     } else {
@@ -239,11 +243,26 @@ export function CategoryScreen({
             ...(supportsFinished && finishedOnly && { finished: 1 }),
             ...(conditions.length > 0 && { conditions })
           }
-          const response = await getItems(filterParams)
+          let response = await getItems(filterParams)
+          // Coming back from the player: reload every page up to the title
+          // the user left from (normally all of them are still cached).
+          const restorePage = Math.min(Math.floor(restoreIndex / ITEMS_PER_PAGE) + 1, response.pagination.total)
+          if (restorePage > 1) {
+            const rest = await Promise.all(
+              Array.from({ length: restorePage - 1 }, (_, i) => getItems({ ...filterParams, page: i + 2 }))
+            )
+            response = {
+              items: rest.reduce((acc, next) => acc.concat(next.items), response.items),
+              pagination: response.pagination
+            }
+            page = restorePage
+            setCurrentPage(restorePage)
+          }
           if (append) {
             setItems(prev => [...prev, ...response.items])
           } else {
             setItems(response.items)
+            setFocusedIndex(prev => Math.max(0, Math.min(prev, response.items.length - 1)))
           }
           setHasMore(page < response.pagination.total)
         }
@@ -258,6 +277,8 @@ export function CategoryScreen({
 
   useEffect(() => {
     const categoryChanged = prevCategoryIdRef.current !== categoryId
+    const restoreIndex = mountedRef.current ? 0 : initialFocusIndex
+    mountedRef.current = true
     prevCategoryIdRef.current = categoryId
 
     setItems([])
@@ -277,11 +298,11 @@ export function CategoryScreen({
       setFilterFocusIndex(0)
       setFilterDropdownOpen(false)
     } else {
-      setFocusedIndex(0)
+      setFocusedIndex(restoreIndex)
       setFocusArea('grid')
     }
     setHasMore(true)
-    loadItems(1, false)
+    loadItems(1, false, restoreIndex)
     // initialFilters / initialGenreId are only applied when the category changes;
     // otherwise filters stay in local state and are reported via onFiltersChange.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -386,8 +407,11 @@ export function CategoryScreen({
           }
         },
         onRight: () => setFilterFocusIndex(prev => Math.min(filterCount - 1, prev + 1)),
-        onDown: () => setFocusArea('grid'),
-        onEnter: openDropdown
+        onDown: () => {
+          if (items.length > 0) setFocusArea('grid')
+        },
+        onEnter: () => openDropdown(),
+        onBack
       }
     }
 
@@ -418,6 +442,7 @@ export function CategoryScreen({
 
     return {
       ...gridHandlers,
+      onBack,
       onDown: () => {
         gridHandlers.onDown?.()
         if (currentRow >= totalRows - 2 && hasMore) {
@@ -425,7 +450,7 @@ export function CategoryScreen({
         }
       }
     }
-  }, [items, focusedIndex, onNavigateToMenu, onSelectItem, itemsPerRow, hasMore, loadMore, focusArea, filterFocusIndex, filterCount, filterDropdownOpen, dropdownFocusIndex, dropdownOptionCount, applyDropdownSelection, openDropdown, showFilters])
+  }, [items, focusedIndex, onNavigateToMenu, onBack, onSelectItem, itemsPerRow, hasMore, loadMore, focusArea, filterFocusIndex, filterCount, filterDropdownOpen, dropdownFocusIndex, dropdownOptionCount, applyDropdownSelection, openDropdown, showFilters])
 
   useKeyboardNavigation(handlers, isActive)
 
