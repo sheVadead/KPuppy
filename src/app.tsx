@@ -7,7 +7,7 @@ import { CategoryScreen, CategoryFilters, DEFAULT_CATEGORY_FILTERS } from './scr
 import { BookmarksScreen } from './screens/BookmarksScreen'
 import { CollectionsScreen, CollectionsState } from './screens/CollectionsScreen'
 import { MyCinemaScreen } from './screens/MyCinemaScreen'
-import { HistoryScreen } from './screens/HistoryScreen'
+import { HistoryScreen, HistoryScreenState } from './screens/HistoryScreen'
 import { LiveTVScreen } from './screens/LiveTVScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { UserScreen } from './screens/UserScreen'
@@ -194,7 +194,7 @@ export function App() {
   /** Last focus position per screen; see handleFocusChange. */
   const screenFocusRef = useRef(state.screenFocus)
   /** Where the user is inside the open section; read when it remounts after the player. */
-  const sectionStateRef = useRef<{ bookmarks?: BookmarksPosition; collections?: CollectionsState }>({})
+  const sectionStateRef = useRef<{ bookmarks?: BookmarksPosition; collections?: CollectionsState; history?: HistoryScreenState }>({})
   const playRequestRef = useRef<symbol | null>(null)
   const translationsRef = useRef(t)
   translationsRef.current = t
@@ -369,6 +369,10 @@ export function App() {
 
   const handleCollectionsStateChange = useCallback((collections: CollectionsState) => {
     sectionStateRef.current = { collections }
+  }, [])
+
+  const handleHistoryStateChange = useCallback((history: HistoryScreenState) => {
+    sectionStateRef.current = { history }
   }, [])
 
   const pushPersonSearch = useCallback((name: string, field: 'actor' | 'director') => {
@@ -921,6 +925,8 @@ export function App() {
             onSelectItem={handleSelectItem}
             onNavigateToMenu={handleNavigateToMenu}
             isActive={baseActive}
+            initialState={sectionStateRef.current.history}
+            onStateChange={handleHistoryStateChange}
           />
         )
       case 'watching':
@@ -929,6 +935,8 @@ export function App() {
             onSelectItem={handleSelectItem}
             onNavigateToMenu={handleNavigateToMenu}
             isActive={baseActive}
+            initialFocusIndex={screenFocusRef.current['watching']?.row}
+            onFocusChange={(index) => handleFocusChange('watching', index, 0)}
           />
         )
       case 'livetv': {
