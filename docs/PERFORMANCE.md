@@ -55,7 +55,7 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 620 passing | `npm run test:run` |
+| Automated tests | 673 passing (unreleased) | `npm run test:run` |
 | Production bundle | 634.43 kB | Vite build output |
 | Production bundle, gzip | 190.39 kB | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
@@ -72,6 +72,18 @@ Collections/History. There are also two existing `no-explicit-any` warnings in
 not add new lint debt.
 
 ## 4. Implemented optimizations
+
+### Unreleased: "Similar in spirit" list (new feature, not an optimization)
+
+`src/api/spiritSimilar.ts` adds a second list under the Kinopub one. Cost controls:
+
+| Area | Design | Evidence (desktop Chromium, 6x CPU throttle, mocked API, `file://`) |
+| --- | --- | --- |
+| Offline base | `similar-db.js` (2.7 MB, 23,667 titles, optional and gitignored) loads through a script tag only when details open. It is two long strings; only rows within one year of the title are parsed | Not loaded before details open; one 95 ms long task after; first card after 480 ms |
+| Kinopub lookups | Starts after the Kinopub list settles and reuses its items; at most 3 searches in parallel; stops at 10 cards or when a whole batch fails; complete results are cached for 1 hour | 13 searches for a 10-card list, max 3 in flight |
+
+Device checks: opening details for the first time, memory after the base is
+loaded (it stays in memory until exit), D-pad between the two lists.
 
 ### v0.1.12
 

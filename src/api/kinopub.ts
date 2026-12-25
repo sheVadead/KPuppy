@@ -53,6 +53,8 @@ export interface MovieItem {
   /** Max available height, e.g. 2160 / 1080 / 720 (Kinopub API). */
   quality: number
   views: number
+  /** Numeric part of the IMDb id, when Kinopub sends one. */
+  imdbId?: number
 }
 
 export interface Person {
@@ -315,6 +317,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Accepts 482571, "482571" and "tt0482571". */
+function parseImdbId(value: unknown): number | undefined {
+  return Number(String(value ?? '').replace(/^tt/, '')) || undefined
+}
+
 function mapToMovieItem(item: Record<string, unknown>): MovieItem {
   return {
     id: item.id as number,
@@ -328,7 +335,8 @@ function mapToMovieItem(item: Record<string, unknown>): MovieItem {
     kinopoiskRating: Number(item.kinopoisk_rating) || 0,
     ratingPercentage: Number(item.rating_percentage) || 0,
     quality: Number(item.quality) || 0,
-    views: Number(item.views) || 0
+    views: Number(item.views) || 0,
+    imdbId: parseImdbId(item.imdb)
   }
 }
 
@@ -1052,6 +1060,7 @@ export async function getItem(id: number): Promise<ItemDetails> {
       ratingPercentage: item.rating_percentage || 0,
       quality: Number(item.quality) || 0,
       views: item.views,
+      imdbId: parseImdbId(item.imdb),
       directors,
       actors,
       countries: parseCountries(item.countries),

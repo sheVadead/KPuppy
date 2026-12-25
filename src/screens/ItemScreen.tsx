@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useMemo, useReducer, useRef } from 'preact/hooks'
 import { getItem, getMediaLinks, getSimilarItems, getBookmarkFolders, getItemFolders, addToBookmark, removeFromBookmark, toggleWatchlist, isItemInWatchlist, ItemDetails as ItemDetailsType, MovieItem, BookmarkFolder } from '../api/kinopub'
+import { loadSpiritItems } from '../api/spiritSimilar'
 import { getLocalSettings } from '../storage'
 import { useDecodedImage, useEventListener, useKeyboardNavigation, useWheelScroll, useGridLayout, createGridNavigationHandlers } from '../hooks'
 import { LoadingState, LoadingSpinner } from '../components/LoadingSpinner'
@@ -33,7 +34,7 @@ interface ItemScreenProps {
   isActive: boolean
 }
 
-type FocusArea = 'play' | 'version' | 'versionSelect' | 'watching' | 'watchlist' | 'trailer' | 'seasons' | 'qualitySelect' | 'genres' | 'details' | 'cast' | 'similar'
+type FocusArea = 'play' | 'version' | 'versionSelect' | 'watching' | 'watchlist' | 'trailer' | 'seasons' | 'qualitySelect' | 'genres' | 'details' | 'cast' | 'similar' | 'spirit'
 
 /** Draw the poster cover-cropped onto a screen-sized canvas (replaces
  * `object-fit: cover; object-position: center 18%` on the old <img>). */
@@ -68,6 +69,9 @@ interface ItemScreenState {
   selectedVideoNumber: number
   dropdownFocusIndex: number
   similarItems: MovieItem[]
+  /** The Kinopub list has arrived or failed. */
+  similarSettled: boolean
+  spiritItems: MovieItem[]
   similarFocusIndex: number
   metaFocusIndex: number
   watchlistLoading: boolean
@@ -86,6 +90,7 @@ type ItemScreenAction =
   | { type: 'UPDATE_MEDIA'; item: ItemDetailsType; selectedQuality: string | null }
   | { type: 'LOAD_ERROR'; error: string }
   | { type: 'SET_SIMILAR_ITEMS'; items: MovieItem[] }
+  | { type: 'SET_SPIRIT_ITEMS'; items: MovieItem[] }
   | { type: 'SET_IS_WATCHING'; value: boolean }
   | { type: 'SET_FOCUS_AREA'; area: FocusArea }
   | { type: 'SET_SELECTED_QUALITY'; quality: string }
@@ -112,6 +117,8 @@ const initialState: ItemScreenState = {
   selectedVideoNumber: 1,
   dropdownFocusIndex: 0,
   similarItems: [],
+  similarSettled: false,
+  spiritItems: [],
   similarFocusIndex: 0,
   metaFocusIndex: 0,
   watchlistLoading: false,
@@ -147,7 +154,9 @@ function itemScreenReducer(state: ItemScreenState, action: ItemScreenAction): It
     case 'LOAD_ERROR':
       return { ...state, loading: false, error: action.error }
     case 'SET_SIMILAR_ITEMS':
-      return { ...state, similarItems: action.items }
+      return { ...state, similarItems: action.items, similarSettled: true }
+    case 'SET_SPIRIT_ITEMS':
+      return { ...state, spiritItems: action.items }
     case 'SET_IS_WATCHING':
       return { ...state, isWatching: action.value }
     case 'SET_FOCUS_AREA':
@@ -188,15 +197,17 @@ function itemScreenReducer(state: ItemScreenState, action: ItemScreenAction): It
 export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrailer, onSelectSeries, onSelectItem, onSelectGenre, onSelectActor, onSelectDirector, onNavigateToMenu, isActive }: ItemScreenProps) {
   const { t } = useI18n()
   const [state, dispatch] = useReducer(itemScreenReducer, initialState)
-  const { item, loading, error, focusArea, selectedQuality, selectedVideoNumber, dropdownFocusIndex, similarItems, similarFocusIndex, metaFocusIndex, watchlistLoading, showFolderDialog, folders, itemFolderIds, folderFocusIndex, isWatching, watchingToggleLoading, detailsExpanded } = state
+  const { item, loading, error, focusArea, selectedQuality, selectedVideoNumber, dropdownFocusIndex, similarItems, similarSettled, spiritItems, similarFocusIndex, metaFocusIndex, watchlistLoading, showFolderDialog, folders, itemFolderIds, folderFocusIndex, isWatching, watchingToggleLoading, detailsExpanded } = state
   const detailsPageRef = useRef<HTMLElement>(null)
   const bannerCanvasRef = useRef<HTMLCanvasElement>(null)
   const similarFetchedForRef = useRef<number | null>(null)
+  const spiritFetchedForRef = useRef<number | null>(null)
   const similarCount = similarItems.length
+  const spiritCount = spiritItems.length
   const { itemsPerRow: similarPerRow, cardWidth: similarCardWidth } = useGridLayout(
     '.item-similar-grid',
     200,
-    [similarCount, detailsExpanded]
+    [similarCount, spiritCount, detailsExpanded]
   )
   // Landscape banner only — never use list medium/big (portrait) as full-bleed art.
   const posterUrl = (item?.posters?.wide || '').trim() || null
@@ -525,6 +536,7 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
       })
       .catch(err => {
         if (import.meta.env.DEV) console.error('getSimilarItems failed:', err)
+        if (!cancelled) dispatch({ type: 'SET_SIMILAR_ITEMS', items: [] })
       })
 
     return () => {
@@ -532,15 +544,41 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
     }
   }, [detailsExpanded, itemId])
 
+  // The extra row waits for the Kinopub list: titles found there need no search.
+  const loadedItemId = item?.id
+  useEffect(() => {
+    if (!detailsExpanded || !similarSettled || !item || loadedItemId !== itemId) return
+    if (spiritFetchedForRef.current === itemId) return
+
+    let cancelled = false
+    loadSpiritItems(
+      item,
+      similarItems,
+      items => dispatch({ type: 'SET_SPIRIT_ITEMS', items }),
+      () => cancelled
+    )
+      .then(() => {
+        if (!cancelled) spiritFetchedForRef.current = itemId
+      })
+      .catch(err => {
+        if (import.meta.env.DEV) console.error('loadSpiritItems failed:', err)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [detailsExpanded, similarSettled, loadedItemId, itemId])
+
   useEffect(() => {
     similarFetchedForRef.current = null
+    spiritFetchedForRef.current = null
   }, [itemId])
 
   useEffect(() => {
-    if (focusArea !== 'similar' || !detailsExpanded) return
+    if ((focusArea !== 'similar' && focusArea !== 'spirit') || !detailsExpanded) return
     const page = detailsPageRef.current
     if (!page) return
-    const cell = page.querySelector(`[data-similar-index="${similarFocusIndex}"]`) as HTMLElement | null
+    const cell = page.querySelector(`[data-similar-area="${focusArea}"] [data-similar-index="${similarFocusIndex}"]`) as HTMLElement | null
     if (!cell) return
 
     const pageRect = page.getBoundingClientRect()
@@ -576,7 +614,7 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
   const handlers = useMemo(() => {
     const hasSeries = item?.seasons && item.seasons.length > 0
     const hasVersions = movieVersions.length > 1
-    const hasSimilar = similarItems.length > 0
+    const firstList: FocusArea | null = similarCount > 0 ? 'similar' : spiritCount > 0 ? 'spirit' : null
     const hasTrailer = !!item?.trailer?.url
     const hasGenres = genres.length > 0
     const hasCast = activeCast.length > 0
@@ -666,8 +704,8 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
             openDetails()
             return
           }
-          if (hasSimilar) {
-            dispatch({ type: 'SET_FOCUS_AREA', area: 'similar' })
+          if (firstList) {
+            dispatch({ type: 'SET_FOCUS_AREA', area: firstList })
             dispatch({ type: 'SET_SIMILAR_FOCUS_INDEX', index: 0 })
           } else {
             scrollDetailsBy(260)
@@ -680,19 +718,31 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
       }
     }
 
-    if (focusArea === 'similar') {
+    if (focusArea === 'similar' || focusArea === 'spirit') {
+      const isSpirit = focusArea === 'spirit'
+      const listItems = isSpirit ? spiritItems : similarItems
       const similarNav = createGridNavigationHandlers({
-        itemCount: similarCount,
+        itemCount: listItems.length,
         itemsPerRow: similarPerRow,
         focusedIndex: similarFocusIndex,
         setFocusedIndex: (index) => dispatch({ type: 'SET_SIMILAR_FOCUS_INDEX', index }),
         onSelect: (index) => {
-          const selectedItem = similarItems[index]
+          const selectedItem = listItems[index]
           if (selectedItem) onSelectItem(selectedItem.id, selectedItem)
         },
         onLeftEdge: onNavigateToMenu,
+        onBottomEdge: () => {
+          if (!isSpirit && spiritCount > 0) {
+            dispatch({ type: 'SET_FOCUS_AREA', area: 'spirit' })
+            dispatch({ type: 'SET_SIMILAR_FOCUS_INDEX', index: Math.min(spiritCount - 1, similarFocusIndex % similarPerRow) })
+          }
+        },
         onTopEdge: () => {
-          if (hasCast) {
+          if (isSpirit && similarCount > 0) {
+            const lastRow = Math.floor((similarCount - 1) / similarPerRow) * similarPerRow
+            dispatch({ type: 'SET_FOCUS_AREA', area: 'similar' })
+            dispatch({ type: 'SET_SIMILAR_FOCUS_INDEX', index: Math.min(similarCount - 1, lastRow + similarFocusIndex) })
+          } else if (hasCast) {
             dispatch({ type: 'SET_FOCUS_AREA', area: 'cast' })
             dispatch({ type: 'SET_META_FOCUS_INDEX', index: 0 })
             scrollDetailsToTop()
@@ -724,8 +774,8 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
           }
         },
         onDown: () => {
-          if (hasSimilar) {
-            dispatch({ type: 'SET_FOCUS_AREA', area: 'similar' })
+          if (firstList) {
+            dispatch({ type: 'SET_FOCUS_AREA', area: firstList })
             dispatch({ type: 'SET_SIMILAR_FOCUS_INDEX', index: 0 })
           } else {
             scrollDetailsBy(260)
@@ -794,7 +844,7 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
       },
       onYellow: handleOpenFolderDialog
     }
-  }, [item, preview, focusArea, availableQualities, dropdownFocusIndex, selectedQuality, selectedVideoNumber, movieVersions, selectMovieVersion, onBack, onNavigateToMenu, handlePlayOrSelect, handleOpenFolderDialog, handleToggleFolder, handleToggleWatching, similarItems, similarFocusIndex, similarCount, similarPerRow, metaFocusIndex, genres, cast, activeCast, onSelectItem, onSelectGenre, onSelectActor, showFolderDialog, folders, folderFocusIndex, onPlayTrailer, t, itemId, detailsExpanded, openDetails, closeDetails, scrollDetailsBy, scrollDetailsToTop])
+  }, [item, preview, focusArea, availableQualities, dropdownFocusIndex, selectedQuality, selectedVideoNumber, movieVersions, selectMovieVersion, onBack, onNavigateToMenu, handlePlayOrSelect, handleOpenFolderDialog, handleToggleFolder, handleToggleWatching, similarItems, spiritItems, similarFocusIndex, similarCount, spiritCount, similarPerRow, metaFocusIndex, genres, cast, activeCast, onSelectItem, onSelectGenre, onSelectActor, showFolderDialog, folders, folderFocusIndex, onPlayTrailer, t, itemId, detailsExpanded, openDetails, closeDetails, scrollDetailsBy, scrollDetailsToTop])
 
   useKeyboardNavigation(handlers, isActive && !!(item || preview))
 
@@ -1155,12 +1205,27 @@ export function ItemScreen({ itemId, preview = null, onBack, onPlay, onPlayTrail
           </div>
 
           <SimilarItems
+            title={t.similar}
+            area="similar"
             items={similarItems}
             focusedIndex={similarFocusIndex}
             isFocused={focusArea === 'similar'}
             cardWidth={similarCardWidth || undefined}
             onHoverItem={(index) => {
               dispatch({ type: 'SET_FOCUS_AREA', area: 'similar' })
+              dispatch({ type: 'SET_SIMILAR_FOCUS_INDEX', index })
+            }}
+            onSelectItem={onSelectItem}
+          />
+          <SimilarItems
+            title={t.similarSpirit}
+            area="spirit"
+            items={spiritItems}
+            focusedIndex={similarFocusIndex}
+            isFocused={focusArea === 'spirit'}
+            cardWidth={similarCardWidth || undefined}
+            onHoverItem={(index) => {
+              dispatch({ type: 'SET_FOCUS_AREA', area: 'spirit' })
               dispatch({ type: 'SET_SIMILAR_FOCUS_INDEX', index })
             }}
             onSelectItem={onSelectItem}

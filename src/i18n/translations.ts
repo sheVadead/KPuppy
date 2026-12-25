@@ -171,6 +171,7 @@ export interface Translations {
 
   // Similar
   similar: string
+  similarSpirit: string
   seeAll: string
 
   // Trailer
@@ -364,6 +365,7 @@ const en: Translations = {
   bookmarkRemoved: 'Removed from bookmarks',
 
   similar: 'Similar',
+  similarSpirit: 'Similar in spirit',
   seeAll: 'See all',
   trailer: 'Trailer',
 
@@ -552,6 +554,7 @@ const ru: Translations = {
   bookmarkRemoved: 'Удалено из закладок',
 
   similar: 'Похожее',
+  similarSpirit: 'Похоже по духу',
   seeAll: 'Смотреть все',
   trailer: 'Трейлер',
 
@@ -740,6 +743,7 @@ const de: Translations = {
   bookmarkRemoved: 'Aus Lesezeichen entfernt',
 
   similar: 'Ähnlich',
+  similarSpirit: 'Ähnliche Stimmung',
   seeAll: 'Alle anzeigen',
   trailer: 'Trailer',
 
@@ -928,6 +932,7 @@ const uk: Translations = {
   bookmarkRemoved: 'Видалено із закладок',
 
   similar: 'Схоже',
+  similarSpirit: 'Схоже за духом',
   seeAll: 'Дивитися все',
   trailer: 'Трейлер',
 

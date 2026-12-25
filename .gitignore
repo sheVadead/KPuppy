@@ -4,6 +4,9 @@ node_modules/
 # Build output
 dist/
 
+# "Similar in spirit" base: derived from IMDb data, which may not be republished
+public/similar-db.js
+
 # Package files
 *.ipk
 

@@ -4,6 +4,7 @@ import { h } from 'preact'
 import { ItemScreen } from '../../src/screens/ItemScreen'
 import { I18nProvider } from '../../src/i18n/context'
 import * as kinopub from '../../src/api/kinopub'
+import { loadSpiritItems } from '../../src/api/spiritSimilar'
 import * as storage from '../../src/storage'
 
 vi.mock('../../src/api/kinopub', () => ({
@@ -16,6 +17,10 @@ vi.mock('../../src/api/kinopub', () => ({
   removeFromBookmark: vi.fn(),
   toggleWatchlist: vi.fn(),
   isItemInWatchlist: vi.fn(),
+}))
+
+vi.mock('../../src/api/spiritSimilar', () => ({
+  loadSpiritItems: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../../src/storage', () => ({
@@ -526,6 +531,55 @@ describe('ItemScreen', () => {
       await waitFor(() => {
         expect(kinopub.getSimilarItems).toHaveBeenCalledWith(1)
       })
+    })
+  })
+
+  describe('similar in spirit', () => {
+    const card = (id: number) => ({ ...mockMovieDetails, id, title: `Card ${id}` })
+    const focusedTitle = () => document.querySelector('.item-similar .movie-card.focused')?.textContent
+
+    async function openDetails() {
+      renderWithI18n(<ItemScreen {...mockProps} />)
+      await waitFor(() => expect(screen.getByText('Full information')).toBeDefined())
+      fireEvent.click(screen.getByText('Full information'))
+    }
+
+    it('loads after the Kinopub list and reuses it', async () => {
+      vi.mocked(kinopub.getSimilarItems).mockResolvedValue([card(10)])
+      await openDetails()
+      await waitFor(() => expect(loadSpiritItems).toHaveBeenCalledTimes(1))
+      const [source, known] = vi.mocked(loadSpiritItems).mock.calls[0]
+      expect(source.id).toBe(1)
+      expect(known.map(item => item.id)).toEqual([10])
+    })
+
+    it('still loads when the Kinopub list fails', async () => {
+      vi.mocked(kinopub.getSimilarItems).mockRejectedValue(new Error('down'))
+      await openDetails()
+      await waitFor(() => expect(loadSpiritItems).toHaveBeenCalledTimes(1))
+    })
+
+    it('moves D-pad focus between both lists and opens a card', async () => {
+      vi.mocked(kinopub.getSimilarItems).mockResolvedValue([card(10), card(11)])
+      vi.mocked(loadSpiritItems).mockImplementationOnce(async (_source, _known, onProgress) => {
+        onProgress([card(20), card(21), card(22)])
+      })
+      await openDetails()
+      await waitFor(() => expect(screen.getByText('Similar in spirit')).toBeDefined())
+
+      const press = (key: string, keyCode: number) => fireEvent.keyDown(document, { key, keyCode })
+      press('ArrowDown', 40)
+      await waitFor(() => expect(focusedTitle()).toContain('Card 10'))
+      press('ArrowRight', 39)
+      await waitFor(() => expect(focusedTitle()).toContain('Card 11'))
+      press('ArrowDown', 40)
+      await waitFor(() => expect(focusedTitle()).toContain('Card 21'))
+      press('ArrowUp', 38)
+      await waitFor(() => expect(focusedTitle()).toContain('Card 11'))
+      press('ArrowDown', 40)
+      await waitFor(() => expect(focusedTitle()).toContain('Card 21'))
+      press('Enter', 13)
+      expect(mockProps.onSelectItem).toHaveBeenCalledWith(21, expect.objectContaining({ id: 21 }))
     })
   })
 

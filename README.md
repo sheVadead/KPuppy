@@ -32,6 +32,19 @@ Packages are published via [GitHub Releases](https://github.com/darkpal/KPuppy/r
 - Built-in and native webOS players; audio tracks and subtitles; resume from last position
 - Magic Remote pointer/click across the UI; languages: Russian, Ukrainian, English, German
 
+### Similar in spirit (optional, personal builds)
+
+The details page can show a second list, «Похоже по духу», picked by how films feel
+(MovieLens tags and plot descriptions) instead of by Kinopub. It needs an offline base
+that is **not** in this repository, because IMDb data may not be republished:
+
+```bash
+python3 -I scripts/build-similar-db.py FILM_MAP_DIR title.basics.tsv.gz public/similar-db.js
+npm run build
+```
+
+Without that file the list is hidden. Do not publish packages that contain it.
+
 ## Screenshots
 
 <img src=".github/screenshots/screen1.png" alt="Home" width="400"> <img src=".github/screenshots/screen2.png" alt="Title details" width="400">

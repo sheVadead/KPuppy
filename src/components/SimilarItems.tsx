@@ -1,8 +1,10 @@
 import { MovieItem } from '../api/kinopub'
-import { useI18n } from '../i18n'
 import { MovieCard } from './MovieCard'
 
 interface SimilarItemsProps {
+  title: string
+  /** Tells apart several lists on one page when scrolling to the focused card. */
+  area: string
   items: MovieItem[]
   focusedIndex: number
   isFocused: boolean
@@ -12,6 +14,8 @@ interface SimilarItemsProps {
 }
 
 export function SimilarItems({
+  title,
+  area,
   items,
   focusedIndex,
   isFocused,
@@ -19,13 +23,11 @@ export function SimilarItems({
   onHoverItem,
   onSelectItem
 }: SimilarItemsProps) {
-  const { t } = useI18n()
-
   if (items.length === 0) return null
 
   return (
-    <div class={`item-similar ${isFocused ? 'active' : ''}`}>
-      <h3 class="item-similar-title">{t.similar}</h3>
+    <div class={`item-similar ${isFocused ? 'active' : ''}`} data-similar-area={area}>
+      <h3 class="item-similar-title">{title}</h3>
       <div
         class="item-similar-grid"
         style={cardWidth ? { '--card-width': `${cardWidth}px` } as Record<string, string> : undefined}
