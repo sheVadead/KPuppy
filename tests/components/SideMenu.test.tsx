@@ -182,27 +182,28 @@ describe('getMenuIdByIndex', () => {
     expect(getMenuIdByIndex(0)).toBe('home')
   })
 
-  it('returns search for index 1', () => {
-    expect(getMenuIdByIndex(1)).toBe('search')
+  it('returns my cinema, then search', () => {
+    expect(getMenuIdByIndex(1)).toBe('mycinema')
+    expect(getMenuIdByIndex(2)).toBe('search')
   })
 
   it('returns history, then catalog types', () => {
-    expect(getMenuIdByIndex(2)).toBe('history')
-    expect(getMenuIdByIndex(3)).toBe('movies')
-    expect(getMenuIdByIndex(4)).toBe('series')
+    expect(getMenuIdByIndex(3)).toBe('history')
+    expect(getMenuIdByIndex(4)).toBe('movies')
+    expect(getMenuIdByIndex(5)).toBe('series')
   })
 
   it('puts collections before bookmarks after livetv', () => {
-    expect(getMenuIdByIndex(9)).toBe('livetv')
-    expect(getMenuIdByIndex(10)).toBe('collections')
-    expect(getMenuIdByIndex(11)).toBe('bookmarks')
-    expect(getMenuIdByIndex(12)).toBe('watching')
-    expect(getMenuIdByIndex(13)).toBe('settings')
+    expect(getMenuIdByIndex(10)).toBe('livetv')
+    expect(getMenuIdByIndex(11)).toBe('collections')
+    expect(getMenuIdByIndex(12)).toBe('bookmarks')
+    expect(getMenuIdByIndex(13)).toBe('watching')
+    expect(getMenuIdByIndex(14)).toBe('settings')
   })
 
   it('maps menu ids back to indices', () => {
     expect(getMenuIndexById('home')).toBe(0)
-    expect(getMenuIndexById('livetv')).toBe(9)
+    expect(getMenuIndexById('livetv')).toBe(10)
     expect(getMenuIndexById('user')).toBe(ALL_MENU_ITEMS_COUNT - 1)
     expect(getMenuIndexById('missing')).toBe(0)
   })
@@ -222,10 +223,10 @@ describe('getMenuIdByIndex', () => {
 
 describe('menu constants', () => {
   it('MENU_ITEMS_COUNT does not include user', () => {
-    expect(MENU_ITEMS_COUNT).toBe(14)
+    expect(MENU_ITEMS_COUNT).toBe(15)
   })
 
   it('ALL_MENU_ITEMS_COUNT includes user', () => {
-    expect(ALL_MENU_ITEMS_COUNT).toBe(15)
+    expect(ALL_MENU_ITEMS_COUNT).toBe(16)
   })
 })

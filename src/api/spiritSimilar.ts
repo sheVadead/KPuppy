@@ -1,5 +1,7 @@
 import { getCached, setCache, createCacheKey } from './cache'
 import { MovieItem, searchItems } from './kinopub'
+import { loadLocalScript } from '../utils/localScript'
+import { Candidate, KnownTitle, matchScore } from '../utils/titleMatch'
 
 /**
  * "Similar in spirit": neighbours come from an offline base (public/similar-db.js,
@@ -16,13 +18,6 @@ interface SimilarDb {
   near: string
 }
 
-export interface SpiritTitle {
-  imdbId: number
-  year: number
-  series: boolean
-  titles: string[]
-}
-
 declare global {
   interface Window {
     __KPUPPY_SIMILAR_DB__?: SimilarDb
@@ -37,74 +32,21 @@ const RESULT_TTL = 60 * 60 * 1000
 
 let dbPromise: Promise<{ db: SimilarDb; rows: string[] }> | null = null
 
-/** A script tag works from file:// on webOS, where fetch() of a local file does not. */
 function loadDb() {
   if (!dbPromise) {
-    dbPromise = new Promise<{ db: SimilarDb; rows: string[] }>((resolve, reject) => {
-      const finish = () => {
-        const db = window.__KPUPPY_SIMILAR_DB__
-        if (db) resolve({ db, rows: db.rows.split('\n') })
-        else reject(new Error('Similar base is empty'))
-      }
-      if (window.__KPUPPY_SIMILAR_DB__) {
-        finish()
-        return
-      }
-      const script = document.createElement('script')
-      script.src = DB_URL
-      script.onload = () => {
-        script.remove()
-        finish()
-      }
-      script.onerror = () => {
-        script.remove()
-        reject(new Error('Failed to load the similar base'))
-      }
-      document.head.appendChild(script)
-    })
+    dbPromise = loadLocalScript(DB_URL, () => window.__KPUPPY_SIMILAR_DB__)
+      .then(db => ({ db, rows: db.rows.split('\n') }))
     dbPromise.catch(() => { dbPromise = null })
   }
   return dbPromise
 }
 
-function parseRow(row: string): SpiritTitle {
+function parseRow(row: string): KnownTitle {
   const [imdb, year, kind, ...titles] = row.split('\t')
   return { imdbId: Number(imdb), year: Number(year), series: kind === 's', titles }
 }
 
-/** Case, accents (including ё/е), spaces and punctuation do not matter. */
-export function normalizeTitle(title: string): string {
-  return title
-    .normalize('NFD')
-    .toLowerCase()
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[\s!-/:-@[-`{-~\u00a0-\u00bf\u2000-\u206f\u2116]/g, '')
-}
-
-type Candidate = Pick<MovieItem, 'title' | 'type' | 'year' | 'imdbId'>
-
-/** 0 = a different title; higher = more certain. */
-export function matchScore(item: Candidate, entry: SpiritTitle): number {
-  if (item.imdbId && entry.imdbId) return item.imdbId === entry.imdbId ? 10 : 0
-
-  const series = item.type === 'serial' || item.type === 'docuserial' || item.type === 'tvshow'
-  if (series !== entry.series) return 0
-  const yearGap = Math.abs(item.year - entry.year)
-  if (yearGap > 1) return 0
-
-  // Kinopub titles are usually "Localized / Original".
-  const names = [item.title, ...item.title.split(' / ')].map(normalizeTitle).filter(Boolean)
-  const known = entry.titles.map(normalizeTitle).filter(Boolean)
-  const local = known.length > 0 && names.indexOf(known[0]) >= 0
-  const original = known.slice(1).some(name => names.indexOf(name) >= 0)
-
-  // Release years differ by one between sources; a shared translated title
-  // alone is too weak then ("Игра" exists almost every year).
-  if (yearGap === 1) return original || (local && known.length === 1) ? 1 : 0
-  return (local ? 2 : 0) + (original ? 3 : 0)
-}
-
-function findNeighbours(source: Candidate, db: SimilarDb, rows: string[]): SpiritTitle[] {
+function findNeighbours(source: Candidate, db: SimilarDb, rows: string[]): KnownTitle[] {
   let best = -1
   let bestScore = 0
   let tied = false
@@ -125,7 +67,7 @@ function findNeighbours(source: Candidate, db: SimilarDb, rows: string[]): Spiri
   // Two equally good titles: showing nothing beats neighbours of a wrong film.
   if (best < 0 || tied) return []
 
-  const result: SpiritTitle[] = []
+  const result: KnownTitle[] = []
   for (let k = 0; k < db.per; k += 1) {
     const at = (best * db.per + k) * 3
     const index = ALPHABET.indexOf(db.near[at]) * 4096
@@ -136,7 +78,7 @@ function findNeighbours(source: Candidate, db: SimilarDb, rows: string[]): Spiri
   return result
 }
 
-function pickMatch(items: MovieItem[], entry: SpiritTitle): MovieItem | null {
+function pickMatch(items: MovieItem[], entry: KnownTitle): MovieItem | null {
   let best: MovieItem | null = null
   let bestScore = 0
   items.forEach(item => {
@@ -150,7 +92,7 @@ function pickMatch(items: MovieItem[], entry: SpiritTitle): MovieItem | null {
   return best
 }
 
-async function findInKinopub(entry: SpiritTitle, known: MovieItem[]): Promise<MovieItem | null> {
+async function findInKinopub(entry: KnownTitle, known: MovieItem[]): Promise<MovieItem | null> {
   const ready = pickMatch(known, entry)
   if (ready) return ready
   // Translations differ between sources, so fall back to the original title.

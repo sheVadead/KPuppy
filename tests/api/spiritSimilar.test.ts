@@ -5,7 +5,8 @@ import type { MovieItem } from '../../src/api/kinopub'
 vi.mock('../../src/api/kinopub', () => ({ searchItems: vi.fn() }))
 
 import { searchItems } from '../../src/api/kinopub'
-import { loadSpiritItems, matchScore, normalizeTitle } from '../../src/api/spiritSimilar'
+import { loadSpiritItems } from '../../src/api/spiritSimilar'
+import { matchScore, normalizeTitle } from '../../src/utils/titleMatch'
 
 const movie = (id: number, title: string, year: number, extra: Partial<MovieItem> = {}): MovieItem => ({
   id, title, year, type: 'movie', plot: '', posters: { small: '', medium: '', big: '' },

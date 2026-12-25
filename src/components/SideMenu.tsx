@@ -6,7 +6,7 @@ import { Translations } from '../i18n/translations'
 import { getLocalSettings } from '../storage'
 import {
   HomeIcon, SearchIcon, BookmarkIcon, CollectionIcon, HistoryIcon, FilmIcon, TvIcon,
-  MicIcon, GlassesIcon, VideoIcon, RadioIcon, LiveIcon, SettingsIcon, UserIcon, BellIcon
+  MicIcon, GlassesIcon, VideoIcon, RadioIcon, LiveIcon, SettingsIcon, UserIcon, BellIcon, TicketIcon
 } from './Icons'
 import '../styles/sidemenu.css'
 
@@ -18,6 +18,7 @@ export interface MenuItem {
 
 const MENU_ITEM_CONFIGS: MenuItem[] = [
   { id: 'home', Icon: HomeIcon, labelKey: 'menuHome' },
+  { id: 'mycinema', Icon: TicketIcon, labelKey: 'menuMyCinema' },
   { id: 'search', Icon: SearchIcon, labelKey: 'menuSearch' },
   { id: 'history', Icon: HistoryIcon, labelKey: 'menuHistory' },
   { id: 'movies', Icon: FilmIcon, labelKey: 'menuMovies' },

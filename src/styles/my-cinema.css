@@ -1,0 +1,91 @@
+.cinema-ticket {
+  display: flex;
+  padding: 28px;
+  margin-bottom: 28px;
+  background: #1f1f1f;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.cinema-ticket-poster {
+  flex-shrink: 0;
+  width: 260px;
+  height: 390px;
+  margin-right: 32px;
+  background: #2a2a2a;
+  border-radius: var(--radius-sm, 6px);
+  overflow: hidden;
+}
+
+.cinema-ticket-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cinema-ticket-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.cinema-ticket-title {
+  margin: 0 0 10px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.cinema-ticket-facts,
+.cinema-ticket-ratings {
+  margin: 0 0 8px;
+  min-height: 28px;
+  font-size: 22px;
+  line-height: 28px;
+  color: #b3b3b3;
+  white-space: pre-wrap;
+}
+
+.cinema-ticket-ratings {
+  font-weight: 600;
+  color: #ffffff;
+}
+
+/* Four lines; -webkit-line-clamp is supported by Chrome 53. */
+.cinema-ticket-plot {
+  display: -webkit-box;
+  margin: 4px 0 20px;
+  max-height: 128px;
+  overflow: hidden;
+  font-size: 22px;
+  line-height: 32px;
+  color: #e5e5e5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+/* Chrome 53: no flex gap. */
+.cinema-ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin: auto -12px -12px 0;
+}
+
+.cinema-ticket-actions .item-button {
+  margin: 0 12px 12px 0;
+}
+
+.cinema-ticket-note {
+  margin: 16px 0 0;
+  font-size: 18px;
+  color: #a8a8a8;
+}
+
+.cinema-more-title {
+  margin: 0 0 20px;
+  font-size: 24px;
+  font-weight: 600;
+  color: #ffffff;
+}

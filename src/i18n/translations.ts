@@ -20,6 +20,18 @@ export interface Translations {
   // Menu
   menuHome: string
   menuSearch: string
+  menuMyCinema: string
+  cinemaType: string
+  cinemaOpen: string
+  cinemaDetails: string
+  cinemaNext: string
+  cinemaSeen: string
+  cinemaHide: string
+  cinemaUndo: string
+  cinemaMarkedSeen: string
+  cinemaMarkedHidden: string
+  cinemaMore: string
+  cinemaEmpty: string
   menuContinue: string
   menuNewEpisodes: string
   menuWatching: string
@@ -229,6 +241,18 @@ const en: Translations = {
 
   menuHome: 'Home',
   menuSearch: 'Search',
+  menuMyCinema: 'My Cinema',
+  cinemaType: 'What',
+  cinemaOpen: 'Open',
+  cinemaDetails: 'Details',
+  cinemaNext: 'Another ticket',
+  cinemaSeen: 'Seen it',
+  cinemaHide: 'Don’t suggest',
+  cinemaUndo: 'Undo',
+  cinemaMarkedSeen: 'marked as seen',
+  cinemaMarkedHidden: 'won’t be suggested',
+  cinemaMore: 'More for these filters',
+  cinemaEmpty: 'Nothing left for these filters. Try loosening them.',
   menuContinue: 'Continue',
   menuNewEpisodes: 'New Episodes',
   menuWatching: "I'm Watching",
@@ -419,6 +443,18 @@ const ru: Translations = {
 
   menuHome: 'Главная',
   menuSearch: 'Поиск',
+  menuMyCinema: 'Мой кинозал',
+  cinemaType: 'Что',
+  cinemaOpen: 'Открыть',
+  cinemaDetails: 'Подробнее',
+  cinemaNext: 'Другой билет',
+  cinemaSeen: 'Уже видел',
+  cinemaHide: 'Не предлагать',
+  cinemaUndo: 'Вернуть',
+  cinemaMarkedSeen: 'отмечено как просмотренное',
+  cinemaMarkedHidden: 'больше не предложу',
+  cinemaMore: 'Ещё по этим условиям',
+  cinemaEmpty: 'По этим условиям ничего не осталось. Ослабьте фильтры.',
   menuContinue: 'Продолжить',
   menuNewEpisodes: 'Новые эпизоды',
   menuWatching: 'Я смотрю',
@@ -609,6 +645,18 @@ const de: Translations = {
 
   menuHome: 'Startseite',
   menuSearch: 'Suche',
+  menuMyCinema: 'Mein Kino',
+  cinemaType: 'Was',
+  cinemaOpen: 'Öffnen',
+  cinemaDetails: 'Details',
+  cinemaNext: 'Anderes Ticket',
+  cinemaSeen: 'Schon gesehen',
+  cinemaHide: 'Nicht vorschlagen',
+  cinemaUndo: 'Rückgängig',
+  cinemaMarkedSeen: 'als gesehen markiert',
+  cinemaMarkedHidden: 'wird nicht mehr vorgeschlagen',
+  cinemaMore: 'Mehr zu diesen Filtern',
+  cinemaEmpty: 'Zu diesen Filtern gibt es nichts mehr. Bitte Filter lockern.',
   menuContinue: 'Fortsetzen',
   menuNewEpisodes: 'Neue Folgen',
   menuWatching: 'Ich schaue',
@@ -799,6 +847,18 @@ const uk: Translations = {
 
   menuHome: 'Головна',
   menuSearch: 'Пошук',
+  menuMyCinema: 'Мій кінозал',
+  cinemaType: 'Що',
+  cinemaOpen: 'Відкрити',
+  cinemaDetails: 'Докладніше',
+  cinemaNext: 'Інший квиток',
+  cinemaSeen: 'Вже бачив',
+  cinemaHide: 'Не пропонувати',
+  cinemaUndo: 'Повернути',
+  cinemaMarkedSeen: 'позначено як переглянуте',
+  cinemaMarkedHidden: 'більше не запропоную',
+  cinemaMore: 'Ще за цими умовами',
+  cinemaEmpty: 'За цими умовами нічого не лишилося. Послабте фільтри.',
   menuContinue: 'Продовжити',
   menuNewEpisodes: 'Нові епізоди',
   menuWatching: 'Я дивлюся',

@@ -350,6 +350,8 @@ describe('App Navigation', () => {
       await waitFor(() => {
         expect(document.querySelector('.side-menu.expanded')).toBeDefined()
       })
+      // Search is the third menu item, after Home and My Cinema.
+      fireEvent.keyDown(document, { keyCode: 40 })
       fireEvent.keyDown(document, { keyCode: 40 })
       fireEvent.keyDown(document, { keyCode: 13 })
 

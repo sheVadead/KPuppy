@@ -7,6 +7,9 @@ dist/
 # "Similar in spirit" base: derived from IMDb data, which may not be republished
 public/similar-db.js
 
+# Owner's rated titles for "My cinema": private
+public/my-cinema.js
+
 # Package files
 *.ipk
 

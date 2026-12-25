@@ -5,7 +5,7 @@ for humans and multiple coding agents: read it before profiling or changing a
 performance-sensitive path, and update it when a finding is confirmed, fixed,
 rejected, or superseded.
 
-Last updated: **2026-11-28**, release **v0.1.12**.
+Last updated: **2026-12-25**, release **v0.1.16**.
 
 ## 1. Product and platform constraints
 
@@ -55,7 +55,7 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 679 passing (unreleased) | `npm run test:run` |
+| Automated tests | 697 passing (v0.1.16) | `npm run test:run` |
 | Production bundle | 634.43 kB | Vite build output |
 | Production bundle, gzip | 190.39 kB | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
@@ -73,7 +73,17 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
-### Unreleased: "Similar in spirit" list (new feature, not an optimization)
+### v0.1.16: "My Cinema" screen (new feature, not an optimization)
+
+`src/api/myCinema.ts` + `src/screens/MyCinemaScreen.tsx`. Cost controls: at most
+5 catalog requests of 48 titles per draw (one counts pages), later draws at most 4
+and only when fewer than 4 unseen tickets remain or the grid nears its end; the
+ticket's extra facts are one `getItem` after 300 ms on the same title; cards use
+`VirtualGrid`; the ticket survives playback in memory. Desktop Chromium, 6x CPU
+throttle, mocked API, `file://`: first ticket about 1.2 s after opening the menu
+item. Not measured on a TV.
+
+### v0.1.16: "Similar in spirit" list (new feature, not an optimization)
 
 `src/api/spiritSimilar.ts` adds a second list under the Kinopub one. Cost controls:
 

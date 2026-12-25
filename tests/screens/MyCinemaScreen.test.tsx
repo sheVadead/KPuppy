@@ -1,0 +1,151 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact'
+import { h } from 'preact'
+import { MyCinemaScreen, resetMyCinemaSession } from '../../src/screens/MyCinemaScreen'
+import { I18nProvider } from '../../src/i18n/context'
+import * as kinopub from '../../src/api/kinopub'
+import * as cinema from '../../src/api/myCinema'
+
+vi.mock('../../src/api/kinopub', () => ({
+  getItems: vi.fn(), getItem: vi.fn(), getGenres: vi.fn(), getCountries: vi.fn()
+}))
+vi.mock('../../src/api/myCinema', async importOriginal => ({
+  ...(await importOriginal<typeof cinema>()),
+  drawCinemaItems: vi.fn()
+}))
+
+const movie = (id: number) => ({
+  id, title: `Film ${id}`, year: 2020, type: 'movie', plot: `Plot ${id}`, posters: { small: '', medium: '', big: '' },
+  rating: 0, imdbRating: 7.5, kinopoiskRating: 7, ratingPercentage: 0, quality: 0, views: 0
+})
+const props = { onSelectItem: vi.fn(), onPlay: vi.fn(), onNavigateToMenu: vi.fn(), isActive: true }
+const show = () => render(<I18nProvider><MyCinemaScreen {...props} /></I18nProvider>)
+const title = () => document.querySelector('.cinema-ticket-title')?.textContent
+const focused = () => document.querySelector('.item-button.focused')?.textContent
+const press = (keyCode: number) => fireEvent.keyDown(document, { keyCode })
+const [LEFT, UP, RIGHT, DOWN, ENTER] = [37, 38, 39, 40, 13]
+
+describe('MyCinemaScreen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    resetMyCinemaSession()
+    vi.mocked(kinopub.getGenres).mockResolvedValue([{ id: 7, title: 'Drama', type: 'movie' }, { id: 8, title: 'Rock', type: 'music' }])
+    vi.mocked(kinopub.getCountries).mockResolvedValue([])
+    vi.mocked(kinopub.getItem).mockRejectedValue(new Error('no details'))
+    vi.mocked(cinema.drawCinemaItems).mockImplementation(async (_filters, paging) => {
+      paging.total = 1
+      paging.used = [1]
+      return [movie(1), movie(2), movie(3)]
+    })
+  })
+  afterEach(cleanup)
+
+  it('shows a ticket and plays it', async () => {
+    show()
+    await waitFor(() => expect(title()).toMatch(/Film \d/))
+    expect(focused()).toBe('Play')
+    press(ENTER)
+    expect(props.onPlay).toHaveBeenCalledWith(Number(title()!.slice(5)))
+  })
+
+  it('goes through every title before repeating one', async () => {
+    show()
+    await waitFor(() => expect(title()).toMatch(/Film \d/))
+    const seen = [title()]
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(screen.getByText('Another ticket'))
+      seen.push(title())
+    }
+    expect(seen.slice().sort()).toEqual(['Film 1', 'Film 2', 'Film 3'])
+    fireEvent.click(screen.getByText('Another ticket'))
+    expect(title()).not.toBe(seen[2])
+  })
+
+  it('marks a title as seen, removes it, and can undo', async () => {
+    show()
+    await waitFor(() => expect(title()).toMatch(/Film \d/))
+    const marked = title()!
+    const id = Number(marked.slice(5))
+    fireEvent.click(screen.getByText('Seen it'))
+    expect(cinema.getCinemaMarks()).toEqual({ [id]: 'seen' })
+    expect(title()).not.toBe(marked)
+    expect(document.querySelectorAll('.movie-card')).toHaveLength(1)
+    fireEvent.click(screen.getByText('Undo'))
+    expect(cinema.getCinemaMarks()).toEqual({})
+    expect(title()).toBe(marked)
+  })
+
+  it('redraws when a filter changes and remembers it', async () => {
+    show()
+    await waitFor(() => expect(title()).toMatch(/Film \d/))
+    press(UP)
+    press(RIGHT)
+    press(ENTER)
+    await waitFor(() => expect(screen.getByText('Drama')).toBeDefined())
+    expect(screen.queryByText('Rock')).toBeNull()
+    press(DOWN)
+    press(ENTER)
+    await waitFor(() => expect(cinema.drawCinemaItems).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(cinema.drawCinemaItems).mock.calls[1][0].genreId).toBe(7)
+    expect(cinema.getCinemaFilters().genreId).toBe(7)
+  })
+
+  it('ignores a slow answer for old filters', async () => {
+    let finishOld: (items: ReturnType<typeof movie>[]) => void = () => {}
+    vi.mocked(cinema.drawCinemaItems).mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+    show()
+    press(UP)
+    press(ENTER)
+    press(DOWN)
+    press(ENTER)
+    await waitFor(() => expect(title()).toMatch(/Film [123]$/))
+    finishOld([movie(99)])
+    await Promise.resolve()
+    expect(screen.queryByText('Film 99')).toBeNull()
+  })
+
+  it('opens a series page instead of playing it', async () => {
+    cinema.saveCinemaFilters({ ...cinema.DEFAULT_CINEMA_FILTERS, type: 'serial' })
+    show()
+    await waitFor(() => expect(focused()).toBe('Open'))
+    press(ENTER)
+    expect(props.onSelectItem).toHaveBeenCalled()
+    expect(props.onPlay).not.toHaveBeenCalled()
+  })
+
+  it('keeps the ticket when the screen returns after playback', async () => {
+    const first = show()
+    await waitFor(() => expect(title()).toMatch(/Film \d/))
+    const before = title()
+    first.unmount()
+    show()
+    expect(title()).toBe(before)
+    expect(cinema.drawCinemaItems).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves between ticket, grid and menu with the D-pad', async () => {
+    show()
+    await waitFor(() => expect(title()).toMatch(/Film \d/))
+    press(DOWN)
+    await waitFor(() => expect(document.querySelector('.movie-card.focused')).not.toBeNull())
+    press(UP)
+    await waitFor(() => expect(focused()).toBe('Play'))
+    press(LEFT)
+    expect(props.onNavigateToMenu).toHaveBeenCalled()
+  })
+
+  it('offers a retry after a failure', async () => {
+    vi.mocked(cinema.drawCinemaItems).mockRejectedValueOnce(new Error('down'))
+    show()
+    await waitFor(() => expect(screen.getByText('Retry')).toBeDefined())
+    press(ENTER)
+    await waitFor(() => expect(title()).toMatch(/Film \d/))
+  })
+
+  it('says so when nothing fits', async () => {
+    vi.mocked(cinema.drawCinemaItems).mockResolvedValue([])
+    show()
+    await waitFor(() => expect(screen.getByText(/Nothing left/)).toBeDefined())
+  })
+})

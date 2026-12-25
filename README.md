@@ -26,6 +26,21 @@ Packages are published via [GitHub Releases](https://github.com/sheVadead/KPuppy
 - Built-in and native webOS players; audio tracks and subtitles; resume from last position
 - Magic Remote pointer/click across the UI; languages: Russian, Ukrainian, English, German
 
+### My Cinema
+
+The «Мой кинозал» menu item suggests one title at a time («ticket») by type, genre,
+country, years and IMDb rating. Titles are drawn live from random pages of the Kinopub
+catalog, so there is no built-in list. «Already seen» and «don't suggest» marks stay on the TV.
+
+A personal build can also hide titles you have rated elsewhere:
+
+```bash
+python3 scripts/build-my-cinema.py FILM_MAP_DIR public/my-cinema.js
+npm run build
+```
+
+That file is private and gitignored. Do not publish packages that contain it.
+
 ### Similar in spirit (optional, personal builds)
 
 The details page can show a second list, «Похоже по духу», picked by how films feel

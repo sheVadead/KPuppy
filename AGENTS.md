@@ -38,6 +38,8 @@ Branches and builds:
   agrees, merge it into `main`; do not leave finished fixes on side branches.
 - Merging a new `version` in `package.json` into `main` publishes a public
   release (see [`docs/RELEASE.md`](docs/RELEASE.md)). Bump it for each release.
+- Never commit or publish `public/my-cinema.js` (the owner's rated titles,
+  private), or a package containing it.
 - Never commit or publish `public/similar-db.js`, or a package containing it:
   IMDb data may not be republished. Personal packages with it go to the user
   directly. See "Similar in spirit" in `README.md`.

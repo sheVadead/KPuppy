@@ -6,6 +6,7 @@ import { SearchScreen, SearchScreenState, DEFAULT_SEARCH_STATE } from './screens
 import { CategoryScreen, CategoryFilters, DEFAULT_CATEGORY_FILTERS } from './screens/CategoryScreen'
 import { BookmarksScreen } from './screens/BookmarksScreen'
 import { CollectionsScreen } from './screens/CollectionsScreen'
+import { MyCinemaScreen } from './screens/MyCinemaScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LiveTVScreen } from './screens/LiveTVScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -843,6 +844,15 @@ export function App() {
             initialFolderIndex={state.bookmarksState?.folderIndex ?? 0}
             initialItemIndex={state.bookmarksState?.itemIndex ?? 0}
             onStateChange={handleBookmarksStateChange}
+          />
+        )
+      case 'mycinema':
+        return (
+          <MyCinemaScreen
+            onSelectItem={handleSelectItem}
+            onPlay={handlePlay}
+            onNavigateToMenu={handleNavigateToMenu}
+            isActive={baseActive}
           />
         )
       case 'collections':
