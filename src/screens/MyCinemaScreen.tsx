@@ -1,18 +1,21 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'preact/hooks'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'preact/hooks'
 import { getCountries, getGenres, getItem, Country, Genre, ItemDetails, MovieItem } from '../api/kinopub'
 import {
   CinemaFilters, CinemaMark, CinemaPaging, RATING_CHOICES, YEAR_RANGES,
   drawCinemaItems, getCinemaFilters, hasMorePages, newPaging, saveCinemaFilters, setCinemaMark
 } from '../api/myCinema'
-import { ErrorState } from '../components/ErrorState'
-import { LoadingState } from '../components/LoadingSpinner'
-import { MovieCard, cardTitleForLanguage } from '../components/MovieCard'
+import { cardTitleForLanguage } from '../components/MovieCard'
+import { PosterGrid, usePosterColumns } from '../components/PosterGrid'
 import { PosterImage } from '../components/PosterImage'
-import { VirtualGrid } from '../components/VirtualGrid'
-import { createGridNavigationHandlers, useGridLayout, useKeyboardNavigation } from '../hooks'
+import { ScreenMessage } from '../components/ScreenMessage'
+import { createGridNavigationHandlers, useDecodedImage, useKeyboardNavigation, KeyboardHandlers } from '../hooks'
+import { forwardKeys } from '../hooks/forwardKeys'
 import { useI18n } from '../i18n'
-import '../styles/category.css'
-import '../styles/item.css'
+import { isPointerActive } from '../utils/pointerActivity'
+import imdbIcon from '../assets/imdb.svg'
+import kinopoiskIcon from '../assets/kinopoisk.svg'
+import thumbUpIcon from '../assets/thumb-up.svg'
+import '../styles/sections.css'
 import '../styles/my-cinema.css'
 
 interface MyCinemaScreenProps {
@@ -29,6 +32,9 @@ type TicketAction = 'watch' | 'details' | 'next' | 'seen' | 'hide' | 'undo'
 const FILTER_KINDS: FilterKind[] = ['type', 'genre', 'country', 'years', 'rating']
 /** Draw more in the background when this few titles have not been on the ticket. */
 const LOW_POOL = 4
+/** Art and extra facts wait until the user stops drawing tickets. */
+const SETTLE_MS = 300
+const ANY_FILTERS: Partial<CinemaFilters> = { genreId: null, countryId: null, years: 0, imdbFrom: null }
 
 interface Session {
   filters: CinemaFilters
@@ -42,13 +48,74 @@ interface Session {
 /** The player unmounts this screen; keep the same ticket when it closes. */
 let savedSession: Session | null = null
 
+interface SavedFocus {
+  area: FocusArea
+  actionIndex: number
+  gridIndex: number
+}
+
+const INITIAL_FOCUS: SavedFocus = { area: 'ticket', actionIndex: 0, gridIndex: 0 }
+let savedFocus = INITIAL_FOCUS
+
 export function resetMyCinemaSession(): void {
   savedSession = null
+  savedFocus = INITIAL_FOCUS
 }
 
 function pickTicket(pool: MovieItem[], shown: number[]): MovieItem | null {
   const fresh = pool.filter(item => shown.indexOf(item.id) < 0)
   return fresh[Math.floor(Math.random() * fresh.length)] || null
+}
+
+function drawArt(canvas: HTMLCanvasElement, image: HTMLImageElement): void {
+  const width = canvas.clientWidth || 800
+  const height = canvas.clientHeight || 520
+  canvas.width = width
+  canvas.height = height
+  let context: CanvasRenderingContext2D | null = null
+  try {
+    context = canvas.getContext('2d')
+  } catch {
+    return
+  }
+  if (!context || !image.naturalWidth || !image.naturalHeight) return
+  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
+  const sourceWidth = width / scale
+  const sourceHeight = height / scale
+  context.drawImage(
+    image,
+    (image.naturalWidth - sourceWidth) / 2, (image.naturalHeight - sourceHeight) * 0.18, sourceWidth, sourceHeight,
+    0, 0, width, height
+  )
+}
+
+/**
+ * Wide art never becomes an <img>: the webOS compositor stalls on large bitmaps
+ * (see webos-image-rendering.mdc). Mount with a key per title.
+ */
+function TicketArt({ item }: { item: MovieItem }) {
+  const wide = item.posters.wide || null
+  const [settled, setSettled] = useState(false)
+  const { image, ready } = useDecodedImage(settled ? wide : null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const poster = item.posters.medium || item.posters.big
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(true), SETTLE_MS)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  useLayoutEffect(() => {
+    if (image && canvasRef.current) drawArt(canvasRef.current, image)
+  }, [image])
+
+  return (
+    <div class="cinema-ticket-art">
+      {image
+        ? <canvas ref={canvasRef} class="cinema-ticket-canvas" aria-hidden="true" />
+        : (!wide || ready) && <PosterImage src={poster} alt="" class="cinema-ticket-poster" loading="eager" />}
+    </div>
+  )
 }
 
 export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActive }: MyCinemaScreenProps) {
@@ -64,13 +131,18 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
   const [lastMarked, setLastMarked] = useState<{ item: MovieItem; mark: CinemaMark } | null>(null)
   const [genres, setGenres] = useState<Genre[]>([])
   const [countries, setCountries] = useState<Country[]>([])
-  const [focusArea, setFocusArea] = useState<FocusArea>('ticket')
+  const [focusArea, setFocusArea] = useState<FocusArea>(savedFocus.area)
   const [filterIndex, setFilterIndex] = useState(0)
   const [dropdownIndex, setDropdownIndex] = useState<number | null>(null)
-  const [actionIndex, setActionIndex] = useState(0)
-  const [gridIndex, setGridIndex] = useState(0)
+  const [actionIndex, setActionIndex] = useState(savedFocus.actionIndex)
+  const [gridIndex, setGridIndex] = useState(savedFocus.gridIndex)
   const [scrollWithFocus, setScrollWithFocus] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const messageKeys = useRef<KeyboardHandlers>({})
+
+  useEffect(() => {
+    savedFocus = { area: focusArea, actionIndex, gridIndex }
+  }, [focusArea, actionIndex, gridIndex])
 
   const update = useCallback((patch: Partial<Session>) => {
     const next = { ...sessionRef.current, ...patch }
@@ -135,7 +207,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
       }).catch(err => {
         if (import.meta.env.DEV) console.error('getItem failed:', err)
       })
-    }, 300)
+    }, SETTLE_MS)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
@@ -167,7 +239,6 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     setCinemaMark(item.id, mark)
     setLastMarked({ item, mark })
     update({ pool: sessionRef.current.pool.filter(other => other.id !== item.id) })
-    setActionIndex(0)
     nextTicket()
   }, [nextTicket, update])
 
@@ -221,6 +292,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     return result
   }, [filters, genres, countries, t])
 
+  const isLoose = !filters.genreId && !filters.countryId && !filters.years && !filters.imdbFrom
   const filterLabels: Record<FilterKind, string> = {
     type: t.cinemaType, genre: t.genre, country: t.country, years: t.year, rating: t.filterImdb
   }
@@ -245,7 +317,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
         { id: 'hide', label: t.cinemaHide }
       )
     }
-    if (lastMarked) list.push({ id: 'undo', label: t.cinemaUndo })
+    if (current && lastMarked) list.push({ id: 'undo', label: t.cinemaUndo })
     return list
   }, [current, isSeries, lastMarked, t])
   const focusedAction = Math.min(actionIndex, Math.max(0, actions.length - 1))
@@ -263,58 +335,86 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
 
   const others = useMemo(() => pool.filter(item => item.id !== currentId), [pool, currentId])
   const focusedCard = Math.min(gridIndex, Math.max(0, others.length - 1))
-  const { itemsPerRow, cardWidth } = useGridLayout('.my-cinema-screen .category-grid', 240, [others.length, status])
+  const itemsPerRow = usePosterColumns([others.length, status])
 
+  // Only for keys: under a pointer the content must not jump.
   useEffect(() => {
-    if (focusArea !== 'grid' && scrollRef.current) scrollRef.current.scrollTop = 0
-  }, [focusArea])
+    if (scrollWithFocus && focusArea !== 'grid' && scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [focusArea, actionIndex, filterIndex, scrollWithFocus])
 
   useEffect(() => {
     if (dropdownIndex === null) return
-    const option = document.querySelector('.my-cinema-screen .category-filter-option.focused') as HTMLElement | null
+    const option = document.querySelector('.cinema-filter-panel .ui-option.focused') as HTMLElement | null
     const dropdown = option?.parentElement
     if (!option || !dropdown) return
-    if (option.offsetTop < dropdown.scrollTop) {
-      dropdown.scrollTop = option.offsetTop
-    } else if (option.offsetTop + option.offsetHeight > dropdown.scrollTop + dropdown.clientHeight) {
-      dropdown.scrollTop = option.offsetTop + option.offsetHeight - dropdown.clientHeight
+    const pad = 10
+    if (option.offsetTop - pad < dropdown.scrollTop) {
+      dropdown.scrollTop = option.offsetTop - pad
+    } else if (option.offsetTop + option.offsetHeight + pad > dropdown.scrollTop + dropdown.clientHeight) {
+      dropdown.scrollTop = option.offsetTop + option.offsetHeight + pad - dropdown.clientHeight
     }
   }, [dropdownIndex])
+
+  const onTicket = focusArea === 'ticket' || (focusArea === 'grid' && others.length === 0)
+  const hasTicket = status === 'ready' && current !== null
+  /** Loading, error and "nothing fits" bring their own buttons and keys. */
+  const messageActive = focusArea !== 'filter' && !hasTicket
+  const toFilters = useCallback(() => {
+    setScrollWithFocus(true)
+    setFocusArea('filter')
+  }, [])
 
   const handlers = useMemo(() => {
     if (focusArea === 'filter' && dropdownIndex !== null) {
       const list = options[FILTER_KINDS[filterIndex]]
+      const toFilter = (index: number) => {
+        setDropdownIndex(null)
+        setFilterIndex(Math.max(0, Math.min(FILTER_KINDS.length - 1, index)))
+      }
       return {
         onUp: () => setDropdownIndex(Math.max(0, dropdownIndex - 1)),
         onDown: () => setDropdownIndex(Math.min(list.length - 1, dropdownIndex + 1)),
+        onLeft: () => toFilter(filterIndex - 1),
+        onRight: () => toFilter(filterIndex + 1),
         onBack: () => setDropdownIndex(null),
-        onEnter: () => applyFilters(list[dropdownIndex].patch)
+        onEnter: () => { if (list[dropdownIndex]) applyFilters(list[dropdownIndex].patch) }
       }
     }
     if (focusArea === 'filter') {
       return {
         onLeft: () => (filterIndex > 0 ? setFilterIndex(filterIndex - 1) : onNavigateToMenu()),
         onRight: () => setFilterIndex(Math.min(FILTER_KINDS.length - 1, filterIndex + 1)),
-        onDown: () => { if (status !== 'loading') setFocusArea('ticket') },
-        onEnter: () => openDropdown(filterIndex)
+        onDown: () => {
+          if (status === 'loading') return
+          setScrollWithFocus(true)
+          setFocusArea('ticket')
+        },
+        onEnter: () => openDropdown(filterIndex),
+        onBack: onNavigateToMenu
       }
     }
-    if (focusArea === 'ticket' || others.length === 0) {
+    if (onTicket) {
+      const toAction = (index: number) => {
+        setScrollWithFocus(true)
+        setActionIndex(index)
+      }
       return {
-        onLeft: () => (focusedAction > 0 ? setActionIndex(focusedAction - 1) : onNavigateToMenu()),
-        onRight: () => setActionIndex(Math.min(Math.max(0, actions.length - 1), focusedAction + 1)),
-        onUp: () => setFocusArea('filter'),
+        onLeft: () => (focusedAction > 0 ? toAction(focusedAction - 1) : onNavigateToMenu()),
+        onRight: () => toAction(Math.min(Math.max(0, actions.length - 1), focusedAction + 1)),
+        onUp: toFilters,
         onDown: () => {
           if (others.length === 0) return
           setScrollWithFocus(true)
           setGridIndex(0)
           setFocusArea('grid')
         },
-        onEnter: () => {
-          if (status === 'error') void draw()
-          else if (status === 'ready') runAction(actions[focusedAction]?.id)
-        }
+        onEnter: () => runAction(actions[focusedAction]?.id),
+        onBack: onNavigateToMenu
       }
+    }
+    const toTicket = () => {
+      setScrollWithFocus(true)
+      setFocusArea('ticket')
     }
     const grid = createGridNavigationHandlers({
       itemCount: others.length,
@@ -329,150 +429,192 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
         if (item) onSelectItem(item.id, item)
       },
       onLeftEdge: onNavigateToMenu,
-      onTopEdge: () => setFocusArea('ticket')
+      onTopEdge: toTicket
     })
     return {
       ...grid,
+      onBack: toTicket,
       onDown: () => {
         grid.onDown?.()
         if (focusedCard + itemsPerRow * 2 >= others.length && hasMorePages(sessionRef.current.paging)) void draw()
       }
     }
-  }, [focusArea, dropdownIndex, options, filterIndex, others, status, focusedAction, actions, focusedCard, itemsPerRow, applyFilters, openDropdown, runAction, draw, onNavigateToMenu, onSelectItem])
+  }, [focusArea, onTicket, dropdownIndex, options, filterIndex, others, status, focusedAction, actions, focusedCard, itemsPerRow, applyFilters, openDropdown, runAction, draw, toFilters, onNavigateToMenu, onSelectItem])
 
-  useKeyboardNavigation(handlers, isActive)
-
-  const renderCard = (item: MovieItem, index: number, focused: boolean) => (
-    <MovieCard
-      movie={item}
-      focused={focused && focusArea === 'grid'}
-      onHover={() => {
-        setScrollWithFocus(false)
-        setFocusArea('grid')
-        setGridIndex(index)
-      }}
-      onSelect={() => onSelectItem(item.id, item)}
-    />
-  )
+  useKeyboardNavigation(messageActive ? forwardKeys(messageKeys) : handlers, isActive)
 
   const ready = details && details.id === currentId ? details : null
   // Same rule as ItemScreen: small values are already minutes.
   const average = (!isSeries && ready?.duration?.average) || 0
   const minutes = average > 300 ? Math.floor(average / 60) : average
-  const facts = current ? [
-    current.year > 0 ? String(current.year) : '',
-    ready ? ready.countries.slice(0, 2).map(country => country.title).join(', ') : '',
-    ready ? ready.genres.slice(0, 3).map(genre => genre.title).join(', ') : '',
-    minutes > 0 ? `${minutes} ${t.minuteShort}` : ''
+  const facts = ready ? [
+    minutes >= 60 ? `${Math.floor(minutes / 60)} ${t.hourShort} ${minutes % 60} ${t.minuteShort}` : minutes > 0 ? `${minutes} ${t.minuteShort}` : '',
+    ready.countries.slice(0, 2).map(country => country.title).join(', '),
+    ready.genres.slice(0, 3).map(genre => genre.title).join(', ')
   ].filter(Boolean) : []
+  const title = current ? cardTitleForLanguage(current.title, language) : ''
+  const otherTitle = current
+    ? current.title.split('/').map(part => part.trim()).filter(part => part && title.indexOf(part) < 0).join(' / ')
+    : ''
+  const titleSize = title.length <= 13 ? 'is-short' : title.length > 44 ? 'is-long' : ''
+  const directors = ready ? ready.directors.slice(0, 2).map(person => person.name).join(', ') : ''
   const ratings = current ? [
-    current.imdbRating > 0 ? `${t.filterImdb} ${current.imdbRating.toFixed(1)}` : '',
-    current.kinopoiskRating > 0 ? `${t.filterKp} ${current.kinopoiskRating.toFixed(1)}` : ''
-  ].filter(Boolean) : []
+    { icon: imdbIcon, alt: 'IMDb', value: current.imdbRating > 0 ? current.imdbRating.toFixed(1) : '' },
+    { icon: kinopoiskIcon, alt: 'KP', value: current.kinopoiskRating > 0 ? current.kinopoiskRating.toFixed(1) : '' },
+    { icon: thumbUpIcon, alt: '', value: current.ratingPercentage > 0 ? `${current.ratingPercentage}%` : '' }
+  ].filter(rating => rating.value) : []
+
+  const messageActions = status === 'error'
+    ? [{ label: t.retry, onSelect: () => { void draw() } }]
+    : status === 'ready'
+      ? [
+          ...(isLoose ? [] : [{
+            label: t.cinemaLoosen,
+            onSelect: () => {
+              setFocusArea('ticket')
+              applyFilters(ANY_FILTERS)
+            }
+          }]),
+          ...(lastMarked ? [{ label: t.cinemaUndo, onSelect: undoMark }] : [])
+        ]
+      : []
 
   return (
-    <div class="category-screen category-screen--chrome my-cinema-screen">
-      <div class="category-chrome">
-        <div class="category-chrome-bar">
-          <h1 class="category-title">{t.menuMyCinema}</h1>
-        </div>
-        <div class="category-filters">
-          {FILTER_KINDS.map((kind, index) => (
-            <div
-              key={kind}
-              class={`category-filter ${focusArea === 'filter' && filterIndex === index ? 'focused' : ''}`}
-              onMouseEnter={() => {
-                if (dropdownIndex !== null) return
-                setFocusArea('filter')
-                setFilterIndex(index)
-              }}
-              onClick={() => openDropdown(index)}
-            >
-              <span class="category-filter-label">{filterLabels[kind]}:</span>
-              <span class="category-filter-value">
-                {(options[kind].find(option => option.selected) || options[kind][0]).label}
-              </span>
-              {focusArea === 'filter' && filterIndex === index && dropdownIndex !== null && (
-                <div class="category-filter-dropdown" onClick={event => event.stopPropagation()}>
-                  {options[kind].map((option, position) => (
-                    <div
-                      key={position}
-                      class={`category-filter-option ${dropdownIndex === position ? 'focused' : ''}`}
-                      onMouseEnter={() => setDropdownIndex(position)}
-                      onClick={() => applyFilters(option.patch)}
-                    >
-                      {option.label}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+    <div class="section-screen my-cinema-screen">
+      <div class="section-head">
+        <h1 class="ui-title">{t.menuMyCinema}</h1>
+        <div class="cinema-filters">
+          {FILTER_KINDS.map((kind, index) => {
+            const focused = focusArea === 'filter' && filterIndex === index
+            const chosen = options[kind].find(option => option.selected)
+            // The first option of every filter but the type means "any".
+            const isSet = kind === 'type' || (chosen !== undefined && chosen !== options[kind][0])
+            return (
+              <div
+                key={kind}
+                class={`ui-pill cinema-filter ${isSet && kind !== 'type' ? 'active' : ''} ${focused ? 'focused' : ''}`}
+                onMouseEnter={() => {
+                  if (dropdownIndex !== null || !isPointerActive()) return
+                  setScrollWithFocus(false)
+                  setFocusArea('filter')
+                  setFilterIndex(index)
+                }}
+                onClick={() => {
+                  if (focused && dropdownIndex !== null) setDropdownIndex(null)
+                  else openDropdown(index)
+                }}
+              >
+                <span class="cinema-filter-value">
+                  {!isSet ? filterLabels[kind] : kind === 'rating' ? `${filterLabels[kind]} ${chosen!.label}` : chosen!.label}
+                </span>
+                {focused && dropdownIndex !== null && (
+                  <div class="ui-panel cinema-filter-panel" onClick={event => event.stopPropagation()}>
+                    {options[kind].map((option, position) => (
+                      <div
+                        key={position}
+                        class={`ui-option ${option.selected ? 'checked' : ''} ${dropdownIndex === position ? 'focused' : ''}`}
+                        onMouseEnter={() => { if (isPointerActive()) setDropdownIndex(position) }}
+                        onClick={() => applyFilters(option.patch)}
+                      >
+                        {option.label}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       </div>
 
-      <div class="category-scroll" ref={scrollRef}>
-        {status === 'loading' && <LoadingState />}
-        {status === 'error' && <ErrorState onRetry={() => { void draw() }} />}
-        {status === 'ready' && (
-          <div class="cinema-ticket">
-            {current && (
-              <div class="cinema-ticket-poster">
-                <PosterImage key={current.id} src={current.posters.medium || current.posters.big} alt="" loading="eager" />
+      <div class="section-scroll" ref={scrollRef}>
+        {!hasTicket && (
+          <ScreenMessage
+            key={status}
+            loading={status === 'loading'}
+            text={status === 'loading' ? t.cinemaDrawing : status === 'error' ? t.errorLoading : t.cinemaEmpty}
+            hint={messageActions.length === 0 ? t.sectionsBackHint : undefined}
+            actions={messageActions}
+            keys={messageKeys}
+            hasFocus={messageActive}
+            onBack={onNavigateToMenu}
+            onLeftEdge={onNavigateToMenu}
+            onTopEdge={toFilters}
+          />
+        )}
+        {status === 'ready' && current && (
+          <>
+            <div class="cinema-ticket" key={current.id}>
+              <TicketArt item={current} />
+              <div class="cinema-ticket-body">
+                <h2 class={`cinema-ticket-title ${titleSize}`}>{title}</h2>
+                {otherTitle && <p class="cinema-ticket-original">{otherTitle}</p>}
+                <p class="cinema-ticket-facts">{facts.join(' · ')}</p>
+                <p class="cinema-ticket-director">{directors && `${t.director}: ${directors}`}</p>
+                <p class="cinema-ticket-plot">{current.plot || ready?.plot}</p>
               </div>
-            )}
-            <div class="cinema-ticket-body">
-              {current ? (
-                <>
-                  <h2 class="cinema-ticket-title">{cardTitleForLanguage(current.title, language)}</h2>
-                  <p class="cinema-ticket-facts">{facts.join(' · ')}</p>
-                  <p class="cinema-ticket-ratings">{ratings.join('   ')}</p>
-                  {ready && ready.directors.length > 0 && (
-                    <p class="cinema-ticket-facts">
-                      {t.director}: {ready.directors.slice(0, 2).map(person => person.name).join(', ')}
-                    </p>
-                  )}
-                  <p class="cinema-ticket-plot">{current.plot || ready?.plot}</p>
-                </>
-              ) : (
-                <p class="cinema-ticket-plot">{t.cinemaEmpty}</p>
-              )}
-              <div class="cinema-ticket-actions">
-                {actions.map((action, index) => (
-                  <button
-                    key={action.id}
-                    type="button"
-                    class={`item-button ${index === 0 && action.id !== 'undo' ? 'item-button-primary' : 'item-button-secondary'} ${focusArea === 'ticket' && focusedAction === index ? 'focused' : ''}`}
-                    onMouseEnter={() => {
-                      setFocusArea('ticket')
-                      setActionIndex(index)
-                    }}
-                    onClick={() => runAction(action.id)}
-                  >
-                    {action.label}
-                  </button>
+              <div class="cinema-ticket-stub">
+                <div class="cinema-ticket-number">{t.cinemaTicket} № {session.shown.length}</div>
+                {ratings.map(rating => (
+                  <div class="cinema-ticket-rating" key={rating.icon}>
+                    <img src={rating.icon} alt={rating.alt} />
+                    {rating.value}
+                  </div>
                 ))}
+                <div class="cinema-ticket-foot">
+                  {current.year > 0 && <span>{current.year}</span>}
+                  {current.quality >= 720 && (
+                    <span class="cinema-ticket-quality">{current.quality >= 2160 ? '4K' : 'HD'}</span>
+                  )}
+                </div>
               </div>
+            </div>
+            <div class="cinema-actions">
+              {actions.map((action, index) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  class={`ui-button ${onTicket && focusedAction === index ? 'focused' : ''}`}
+                  onMouseEnter={() => {
+                    if (!isPointerActive()) return
+                    setScrollWithFocus(false)
+                    setFocusArea('ticket')
+                    setActionIndex(index)
+                  }}
+                  onClick={() => runAction(action.id)}
+                >
+                  {action.label}
+                </button>
+              ))}
               {lastMarked && (
-                <p class="cinema-ticket-note">
-                  {cardTitleForLanguage(lastMarked.item.title, language)}: {lastMarked.mark === 'seen' ? t.cinemaMarkedSeen : t.cinemaMarkedHidden}
-                </p>
+                <div class="ui-hint cinema-ticket-note">
+                  <p>{cardTitleForLanguage(lastMarked.item.title, language)}</p>
+                  <p>{lastMarked.mark === 'seen' ? t.cinemaMarkedSeen : t.cinemaMarkedHidden}</p>
+                </div>
               )}
             </div>
-          </div>
+          </>
         )}
-        {status === 'ready' && others.length > 0 && (
+        {hasTicket && others.length > 0 && (
           <>
-            <h3 class="cinema-more-title">{t.cinemaMore}</h3>
-            <VirtualGrid
+            <h3 class="ui-heading cinema-more-title">{t.cinemaMore}</h3>
+            <PosterGrid
               items={others}
               focusedIndex={focusedCard}
+              hasFocus={focusArea === 'grid'}
               itemsPerRow={itemsPerRow}
-              renderItem={renderCard}
-              getItemKey={item => item.id}
-              cardWidth={cardWidth}
-              scrollContainerRef={scrollRef}
+              scrollRef={scrollRef}
               scrollToFocused={scrollWithFocus && focusArea === 'grid'}
+              onHover={index => {
+                setScrollWithFocus(false)
+                setFocusArea('grid')
+                setGridIndex(index)
+              }}
+              onSelect={(item, index) => {
+                setFocusArea('grid')
+                setGridIndex(index)
+                onSelectItem(item.id, item)
+              }}
             />
           </>
         )}

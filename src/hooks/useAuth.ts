@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'preact/hooks'
-import { requestDeviceCode, pollForToken, registerDevice, DeviceCodeResponse } from '../api/kinopub'
+import { ApiError, requestDeviceCode, pollForToken, registerDevice, DeviceCodeResponse } from '../api/kinopub'
 import { saveTokens, clearTokens, isAuthenticated as checkAuth } from '../storage'
 
 export interface AuthState {
@@ -28,7 +28,9 @@ export function useAuth(): UseAuthResult {
   const [pollInterval, setPollInterval] = useState<number | null>(null)
 
   const startAuth = useCallback(async () => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }))
+    setDeviceCode(null)
+    setPollInterval(null)
+    setState(prev => ({ ...prev, isLoading: true, error: null, userCode: null, verificationUri: null }))
 
     try {
       const response = await requestDeviceCode()
@@ -67,10 +69,20 @@ export function useAuth(): UseAuthResult {
       return
     }
 
+    let active = true
+    let polling = false
+    const fail = (error: string) => {
+      setState(prev => ({ ...prev, error, userCode: null, verificationUri: null }))
+      setDeviceCode(null)
+      setPollInterval(null)
+    }
+
     const intervalId = setInterval(async () => {
+      if (polling) return
+      polling = true
       try {
         const result = await pollForToken(deviceCode.code)
-        if (result) {
+        if (active && result) {
           saveTokens({
             access: result.accessToken,
             refresh: result.refreshToken,
@@ -89,16 +101,22 @@ export function useAuth(): UseAuthResult {
           }))
         }
       } catch (err) {
-        setState(prev => ({
-          ...prev,
-          error: err instanceof Error ? err.message : 'Authentication failed'
-        }))
-        setDeviceCode(null)
-        setPollInterval(null)
+        // A dropped connection or a server hiccup must not void a valid code.
+        if (active && err instanceof ApiError && err.status < 500) fail(err.message)
+      } finally {
+        polling = false
       }
     }, pollInterval)
 
-    return () => clearInterval(intervalId)
+    const expiryId = deviceCode.expiresIn > 0
+      ? setTimeout(() => fail('expired_token'), deviceCode.expiresIn * 1000)
+      : undefined
+
+    return () => {
+      active = false
+      clearInterval(intervalId)
+      clearTimeout(expiryId)
+    }
   }, [deviceCode, pollInterval, state.isAuthenticated])
 
   return {

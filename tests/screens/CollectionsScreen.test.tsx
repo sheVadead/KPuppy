@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/preact'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact'
 import { h } from 'preact'
 import { CollectionsScreen } from '../../src/screens/CollectionsScreen'
 import { I18nProvider } from '../../src/i18n/context'
@@ -170,6 +170,110 @@ describe('CollectionsScreen', () => {
         const screenEl = document.querySelector('.category-screen')
         expect(screenEl).toBeDefined()
       })
+    })
+  })
+
+  describe('remote control', () => {
+    const press = (keyCode: number) => fireEvent.keyDown(document, { keyCode })
+    const focused = () => Array.from(document.querySelectorAll('.focused')).map(node => node.textContent)
+    const [LEFT, UP, RIGHT, DOWN, OK, BACK, RED, YELLOW, BLUE] = [37, 38, 39, 40, 13, 461, 403, 405, 406]
+
+    const list = (titles: string[], page = 1, total = 1) => ({
+      items: titles.map((title, index) => ({ ...mockCollection, id: page * 100 + index, title })),
+      pagination: { current: page, total, totalItems: titles.length, perpage: 40 }
+    })
+    const titles = () => Array.from(document.querySelectorAll('.collections-item-title')).map(node => node.textContent)
+
+    beforeEach(() => {
+      vi.mocked(kinopub.getCollections).mockResolvedValue(list(['Delta', 'Alpha', 'Charlie', 'Bravo']))
+      vi.mocked(kinopub.getCollectionItems).mockResolvedValue([
+        mockItem, { ...mockItem, id: 2, title: 'Second', year: 2025 }
+      ])
+    })
+
+    it('opens the menu with Back and Left while loading', () => {
+      vi.mocked(kinopub.getCollections).mockImplementation(() => new Promise(() => {}))
+      renderWithI18n(<CollectionsScreen {...mockProps} />)
+      press(BACK)
+      press(LEFT)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(2)
+    })
+
+    it('retries with OK after a failure', async () => {
+      vi.mocked(kinopub.getCollections).mockRejectedValueOnce(new Error('down'))
+      renderWithI18n(<CollectionsScreen {...mockProps} />)
+      await waitFor(() => expect(focused()).toEqual(['Retry']))
+      press(OK)
+      await waitFor(() => expect(titles()).toHaveLength(4))
+    })
+
+    it('sorts A–Z from the toolbar without colour keys, over all pages', async () => {
+      vi.mocked(kinopub.getCollections)
+        .mockResolvedValueOnce(list(['Delta', 'Bravo'], 1, 2))
+        .mockResolvedValueOnce(list(['Alpha'], 2, 2))
+      renderWithI18n(<CollectionsScreen {...mockProps} />)
+      await waitFor(() => expect(titles()).toEqual(['Delta', 'Bravo']))
+      press(UP)
+      await waitFor(() => expect(focused()).toEqual(['A–Z']))
+      press(OK)
+      await waitFor(() => expect(titles()).toEqual(['Alpha', 'Bravo', 'Delta']))
+      press(RED)
+      await waitFor(() => expect(titles()).toEqual(['Delta', 'Bravo', 'Alpha']))
+    })
+
+    it('returns from the items to the same collection', async () => {
+      renderWithI18n(<CollectionsScreen {...mockProps} />)
+      await waitFor(() => expect(titles()).toHaveLength(4))
+      press(RIGHT)
+      press(RIGHT)
+      press(OK)
+      await waitFor(() => expect(document.querySelectorAll('.movie-card')).toHaveLength(2))
+      expect(screen.getByText('Charlie')).toBeDefined()
+      press(BACK)
+      await waitFor(() => expect(document.querySelector('.collections-item.focused')?.textContent).toContain('Charlie'))
+      expect(mockProps.onNavigateToMenu).not.toHaveBeenCalled()
+      press(BACK)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes back to the list while items are still loading', async () => {
+      vi.mocked(kinopub.getCollectionItems).mockImplementation(() => new Promise(() => {}))
+      renderWithI18n(<CollectionsScreen {...mockProps} />)
+      await waitFor(() => expect(titles()).toHaveLength(4))
+      press(OK)
+      await waitFor(() => expect(document.querySelector('.spinner')).not.toBeNull())
+      press(BACK)
+      await waitFor(() => expect(titles()).toHaveLength(4))
+    })
+
+    it('sorts items with the colour keys', async () => {
+      renderWithI18n(<CollectionsScreen {...mockProps} />)
+      await waitFor(() => expect(titles()).toHaveLength(4))
+      press(OK)
+      await waitFor(() => expect(document.querySelectorAll('.movie-card')).toHaveLength(2))
+      press(YELLOW)
+      await waitFor(() => expect(document.querySelector('.movie-card')?.textContent).toContain('Second'))
+      press(BLUE)
+      await waitFor(() => expect(document.querySelector('.collections-hint-rating.active')).not.toBeNull())
+    })
+
+    it('restores the collection, item and order it reported', async () => {
+      const onStateChange = vi.fn()
+      const first = renderWithI18n(<CollectionsScreen {...mockProps} onStateChange={onStateChange} />)
+      await waitFor(() => expect(titles()).toHaveLength(4))
+      press(DOWN)
+      press(OK)
+      await waitFor(() => expect(document.querySelectorAll('.movie-card')).toHaveLength(2))
+      press(RIGHT)
+      await waitFor(() => expect(document.querySelector('.movie-card.focused')?.textContent).toContain('Second'))
+      const saved = onStateChange.mock.calls[onStateChange.mock.calls.length - 1][0]
+      first.unmount()
+
+      renderWithI18n(<CollectionsScreen {...mockProps} initialState={saved} />)
+      await waitFor(() => expect(document.querySelector('.movie-card.focused')?.textContent).toContain('Second'))
+      press(BACK)
+      await waitFor(() => expect(document.querySelector('.collections-item.focused')?.textContent).toContain('Bravo'))
+      expect(kinopub.getCollections).toHaveBeenCalledTimes(1)
     })
   })
 })

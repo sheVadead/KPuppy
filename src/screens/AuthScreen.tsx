@@ -1,7 +1,10 @@
 import { useEffect } from 'preact/hooks'
+import { AuthQr } from '../components/AuthQr'
+import { LoadingSpinner } from '../components/LoadingSpinner'
+import { useKeyboardNavigation } from '../hooks'
 import { useAuth } from '../hooks/useAuth'
-import { LoadingState } from '../components/LoadingSpinner'
 import { useI18n } from '../i18n'
+import { platformBack } from '../webos/service'
 import '../styles/auth.css'
 
 interface AuthScreenProps {
@@ -24,38 +27,48 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     }
   }, [isAuthenticated, onAuthenticated])
 
-  if (isLoading && !userCode) {
-    return (
-      <div class="auth-screen">
-        <LoadingState message={t.loading} />
-      </div>
-    )
-  }
+  const expired = error !== null && error.indexOf('expired') >= 0
+
+  // There is no menu before sign-in: Back leaves the app.
+  useKeyboardNavigation({
+    onEnter: () => { if (error && !isLoading) startAuth() },
+    onBack: platformBack
+  })
 
   return (
     <div class="auth-screen">
-      <div class="auth-card">
-        <h1 class="auth-title">{t.authTitle}</h1>
+      <div class="auth-brand">{t.appName}</div>
 
-        {userCode && (
-          <>
+      {error ? (
+        <div class="auth-problem">
+          <h1 class="ui-title auth-title">{expired ? t.authExpired : t.authFailed}</h1>
+          {!expired && <p class="auth-error" role="alert">{error}</p>}
+          <button type="button" class="ui-button focused auth-retry" onClick={startAuth}>{t.authNewCode}</button>
+        </div>
+      ) : userCode ? (
+        <div class="auth-card">
+          <div class="auth-steps">
+            <h1 class="ui-title auth-title">{t.authTitle}</h1>
             <p class="auth-instruction">{t.authInstructions}</p>
             <p class="auth-url">{t.authVisit}</p>
-            <p class="auth-instruction" style={{ marginTop: '32px' }}>
-              {t.authEnterCode}
-            </p>
+            <p class="auth-instruction">{t.authEnterCode}</p>
             <div class="auth-code">{userCode}</div>
-            <div class="auth-code-underline" />
-
-            <div class="auth-polling">
+            <div class="auth-polling" role="status">
               <div class="auth-polling-dot" />
               <span>{t.authWaiting}</span>
             </div>
-          </>
-        )}
-
-        {error && <p class="auth-error">{error}</p>}
-      </div>
+          </div>
+          <div class="auth-scan">
+            <AuthQr />
+            <p>{t.authScan}</p>
+          </div>
+        </div>
+      ) : (
+        <div class="auth-problem" role="status">
+          <LoadingSpinner size="lg" />
+          <p class="auth-instruction">{t.loading}</p>
+        </div>
+      )}
     </div>
   )
 }

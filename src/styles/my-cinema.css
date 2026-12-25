@@ -1,91 +1,265 @@
-.cinema-ticket {
+.cinema-filters {
   display: flex;
-  padding: 28px;
-  margin-bottom: 28px;
-  background: #1f1f1f;
-  border-radius: var(--radius-sm, 6px);
+  flex: 1;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: -4px 0 -12px 40px;
 }
 
-.cinema-ticket-poster {
-  flex-shrink: 0;
-  width: 260px;
-  height: 390px;
-  margin-right: 32px;
-  background: #2a2a2a;
-  border-radius: var(--radius-sm, 6px);
+.cinema-filter {
+  margin-bottom: 8px;
+}
+
+.cinema-filter-value {
+  max-width: 250px;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cinema-ticket-poster img {
+.cinema-filter::after {
+  content: '';
+  margin-left: 12px;
+  border: 7px solid transparent;
+  border-top-color: currentcolor;
+  border-bottom-width: 0;
+}
+
+.cinema-filter-panel {
+  position: absolute;
+  top: 60px;
+  left: -2px;
+  z-index: 30;
+  min-width: 340px;
+  max-height: 704px;
+  box-shadow: 0 0 0 3px var(--room);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.cinema-filter-panel::-webkit-scrollbar {
+  display: none;
+}
+
+/* The ticket: a paper object lying in the dark room. Fixed height, so facts that
+   arrive later do not move anything. */
+.cinema-ticket {
+  position: relative;
+  display: flex;
+  height: 520px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--text);
+  color: var(--lamp-ink);
+  animation: cinema-deal 180ms cubic-bezier(0.2, 0.6, 0.3, 1);
+}
+
+@keyframes cinema-deal {
+  from {
+    opacity: 0;
+    transform: translate3d(120px, 0, 0) rotate(1.5deg);
+  }
+}
+
+.cinema-ticket-art {
+  position: relative;
+  flex: 0 1 800px;
+  min-width: 440px;
+  overflow: hidden;
+  background: var(--seat);
+}
+
+.cinema-ticket-canvas {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  animation: cinema-art 180ms linear;
+}
+
+@keyframes cinema-art {
+  from { opacity: 0; }
+}
+
+.cinema-ticket-poster {
+  display: block;
+  width: 347px;
+  height: 520px;
+  margin: 0 auto;
+  object-fit: cover;
 }
 
 .cinema-ticket-body {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 540px;
+  box-sizing: border-box;
+  width: 540px;
+  padding: 32px 32px 0 40px;
 }
 
 .cinema-ticket-title {
-  margin: 0 0 10px;
-  font-size: 40px;
+  display: -webkit-box;
+  max-height: 128px;
+  margin-top: -12px;
+  padding-top: 12px;
+  overflow: hidden;
+  font-family: var(--font-title);
+  font-size: 58px;
   font-weight: 700;
-  line-height: 1.15;
-  color: #ffffff;
+  line-height: 58px;
+  text-transform: uppercase;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.cinema-ticket-facts,
-.cinema-ticket-ratings {
-  margin: 0 0 8px;
-  min-height: 28px;
-  font-size: 22px;
-  line-height: 28px;
-  color: #b3b3b3;
-  white-space: pre-wrap;
+.cinema-ticket-title.is-short {
+  font-size: 84px;
+  line-height: 80px;
+  white-space: nowrap;
 }
 
-.cinema-ticket-ratings {
+.cinema-ticket-title.is-long {
+  font-size: 46px;
+  line-height: 48px;
+}
+
+.cinema-ticket-original {
+  height: 34px;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 24px;
+  line-height: 34px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #5c5644;
+}
+
+.cinema-ticket-facts {
+  display: -webkit-box;
+  height: 64px;
+  margin-top: 10px;
+  overflow: hidden;
+  font-size: 24px;
   font-weight: 600;
-  color: #ffffff;
+  line-height: 32px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-/* Four lines; -webkit-line-clamp is supported by Chrome 53. */
+.cinema-ticket-director {
+  height: 32px;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 24px;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cinema-ticket-plot {
   display: -webkit-box;
-  margin: 4px 0 20px;
-  max-height: 128px;
+  max-height: 170px;
+  margin-top: 14px;
   overflow: hidden;
-  font-size: 22px;
-  line-height: 32px;
-  color: #e5e5e5;
+  font-size: 24px;
+  line-height: 34px;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 5;
 }
 
-/* Chrome 53: no flex gap. */
-.cinema-ticket-actions {
+/* Tear-off stub: a dotted line and two punched half-circles. */
+.cinema-ticket-stub {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  margin: auto -12px -12px 0;
+  flex: 0 0 250px;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 32px 24px 28px 34px;
+  border-left: 5px dotted var(--room);
 }
 
-.cinema-ticket-actions .item-button {
-  margin: 0 12px 12px 0;
+.cinema-ticket-stub::before,
+.cinema-ticket-stub::after {
+  content: '';
+  position: absolute;
+  left: -25px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--room);
 }
 
-.cinema-ticket-note {
-  margin: 16px 0 0;
-  font-size: 18px;
-  color: #a8a8a8;
+.cinema-ticket-stub::before { top: -22px; }
+.cinema-ticket-stub::after { bottom: -22px; }
+
+.cinema-ticket-number {
+  margin-bottom: auto;
+  font-size: 24px;
+  line-height: 30px;
+  color: #5c5644;
+}
+
+.cinema-ticket-rating {
+  display: flex;
+  align-items: center;
+  height: 78px;
+  font-family: var(--font-title);
+  font-size: 80px;
+  font-weight: 700;
+  line-height: 78px;
+}
+
+.cinema-ticket-rating img {
+  width: 36px;
+  height: 36px;
+  margin-right: 16px;
+}
+
+.cinema-ticket-foot {
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+  font-family: var(--font-title);
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 48px;
+}
+
+.cinema-ticket-quality {
+  margin-left: 16px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: var(--lamp-ink);
+  color: var(--text);
+  font-size: 32px;
+  line-height: 38px;
+}
+
+.cinema-actions {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  margin-top: 28px;
+}
+
+.cinema-actions .ui-hint {
+  min-width: 0;
+  margin-left: 8px;
+}
+
+.cinema-ticket-note p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Same height as the ticket with its actions. */
+.my-cinema-screen .section-message {
+  min-height: 612px;
+  margin-right: 0;
+  padding: 0 40px;
+  border-radius: var(--radius-lg);
+  background: var(--seat);
 }
 
 .cinema-more-title {
-  margin: 0 0 20px;
-  font-size: 24px;
-  font-weight: 600;
-  color: #ffffff;
+  margin: 44px 0 26px;
 }

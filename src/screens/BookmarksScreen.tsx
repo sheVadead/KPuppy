@@ -1,14 +1,22 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'preact/hooks'
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks'
 import { getBookmarkFolders, getBookmarkItems, createBookmarkFolder, deleteBookmarkFolder, removeFromBookmark, BookmarkFolder, MovieItem } from '../api/kinopub'
-import { MovieCard } from '../components/MovieCard'
-import { GridScreen } from '../components/GridScreen'
-import { useKeyboardNavigation, useGridLayout, createGridNavigationHandlers, useScrollToFocused } from '../hooks'
-import { LoadingState } from '../components/LoadingSpinner'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { CreateFolderDialog } from '../components/CreateFolderDialog'
+import { FilmIcon } from '../components/Icons'
+import { LoadingSpinner } from '../components/LoadingSpinner'
+import { cardTitleForLanguage } from '../components/MovieCard'
+import { PosterGrid, usePosterColumns } from '../components/PosterGrid'
+import { RemoteKeyDots } from '../components/RemoteKeyDots'
+import { ScreenMessage } from '../components/ScreenMessage'
+import { useKeyboardNavigation, createGridNavigationHandlers, useScrollToFocused, KeyboardHandlers } from '../hooks'
+import { forwardKeys } from '../hooks/forwardKeys'
 import { useI18n } from '../i18n'
-import '../styles/category.css'
+import { isPointerActive } from '../utils/pointerActivity'
+import '../styles/sections.css'
 import '../styles/bookmarks.css'
 
 const BOOKMARKS_PER_PAGE = 50
+const FOLDER_COLUMNS = 3
 
 interface BookmarksScreenProps {
   onSelectItem: (itemId: number, preview?: MovieItem) => void
@@ -24,7 +32,10 @@ interface BookmarksScreenProps {
   }) => void
 }
 
-type ViewMode = 'folders' | 'items'
+type Status = 'loading' | 'ready' | 'error'
+type FocusArea = 'tools' | 'grid'
+type Dialog = 'create' | 'deleteFolder' | 'removeItem'
+type ToolId = 'remove' | 'delete'
 
 export function BookmarksScreen({
   onSelectItem,
@@ -35,445 +46,426 @@ export function BookmarksScreen({
   initialItemIndex = 0,
   onStateChange
 }: BookmarksScreenProps) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const [folders, setFolders] = useState<BookmarkFolder[]>([])
+  const [foldersStatus, setFoldersStatus] = useState<Status>('loading')
+  const [folderIndex, setFolderIndex] = useState(initialFolderIndex)
+  const [folder, setFolder] = useState<BookmarkFolder | null>(null)
   const [items, setItems] = useState<MovieItem[]>([])
-  const [loading, setLoading] = useState(true)
+  const [itemsStatus, setItemsStatus] = useState<Status>('loading')
+  const [itemIndex, setItemIndex] = useState(initialItemIndex)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [currentPage, setCurrentPage] = useState(1)
-  const [hasMore, setHasMore] = useState(false)
-  const [viewMode, setViewMode] = useState<ViewMode>(initialFolderId != null ? 'items' : 'folders')
-  const [selectedFolder, setSelectedFolder] = useState<BookmarkFolder | null>(null)
-  const [focusedIndex, setFocusedIndex] = useState(
-    initialFolderId != null ? initialItemIndex : initialFolderIndex
-  )
+  const [area, setArea] = useState<FocusArea>('grid')
+  const [toolIndex, setToolIndex] = useState(0)
+  /** OK on a card removes it instead of opening it. */
+  const [removing, setRemoving] = useState(false)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [dialogError, setDialogError] = useState<string | null>(null)
   const [scrollWithFocus, setScrollWithFocus] = useState(true)
-  const [savedFolderIndex, setSavedFolderIndex] = useState(initialFolderIndex)
-  const [showCreateDialog, setShowCreateDialog] = useState(false)
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const [newFolderName, setNewFolderName] = useState('')
-  const [actionLoading, setActionLoading] = useState(false)
-  const [dialogFocusIndex, setDialogFocusIndex] = useState(0)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const dialogKeys = useRef<KeyboardHandlers>({})
+  const messageKeys = useRef<KeyboardHandlers>({})
+  /** Changes with every opened folder, so late answers for another one are dropped. */
+  const folderRequestRef = useRef<symbol | null>(null)
+  const pagingRef = useRef({ page: 0, hasMore: false, busy: false })
+  const itemsPerRow = usePosterColumns([items.length, folder])
+
   const onStateChangeRef = useRef(onStateChange)
   onStateChangeRef.current = onStateChange
-  const restoredFolderRef = useRef(false)
-  const initialItemIndexRef = useRef(initialItemIndex)
-  const { itemsPerRow, cardWidth } = useGridLayout('.category-grid', 240, [items.length, viewMode])
+  useEffect(() => {
+    // Until the folders arrive there is nothing to report but the initial values.
+    if (foldersStatus !== 'ready') return
+    onStateChangeRef.current?.({
+      folderId: folder ? folder.id : null,
+      folderIndex,
+      itemIndex: folder ? itemIndex : 0
+    })
+  }, [foldersStatus, folder, folderIndex, itemIndex])
 
-  const emitState = useCallback((folderId: number | null, folderIndex: number, itemIndex: number) => {
-    onStateChangeRef.current?.({ folderId, folderIndex, itemIndex })
-  }, [])
-
-  const loadFolderItemsPage = useCallback(async (
-    folder: BookmarkFolder,
-    folderIndex: number,
-    page: number,
-    append: boolean,
-    focusIndex?: number
-  ) => {
-    if (page > 1) {
-      setLoadingMore(true)
-    } else if (!append) {
-      setLoading(true)
-    }
-    setSavedFolderIndex(folderIndex)
+  /** Loads pages until `index` is among them, so focus can return deep into a folder. */
+  const openFolder = useCallback(async (target: BookmarkFolder, index: number, focusItem = 0) => {
+    const request = Symbol()
+    folderRequestRef.current = request
+    pagingRef.current = { page: 0, hasMore: false, busy: false }
+    setFolder(target)
+    setFolderIndex(index)
+    setItems([])
+    setItemIndex(focusItem)
+    setItemsStatus('loading')
+    setArea('grid')
+    setRemoving(false)
+    setScrollWithFocus(true)
     try {
-      const response = await getBookmarkItems(folder.id, page, BOOKMARKS_PER_PAGE)
-      setItems(prev => {
-        if (!append) return response.items
-        const seen = new Set(prev.map(i => i.id))
-        return [...prev, ...response.items.filter(i => !seen.has(i.id))]
-      })
-      setHasMore(page < response.pagination.total)
-      setCurrentPage(page)
-      setSelectedFolder(folder)
-      setViewMode('items')
-      if (!append) {
-        const safeFocus = Math.min(
-          Math.max(0, focusIndex ?? 0),
-          Math.max(0, response.items.length - 1)
-        )
-        setFocusedIndex(safeFocus)
-        emitState(folder.id, folderIndex, safeFocus)
-      }
+      let loaded: MovieItem[] = []
+      let page = 0
+      let total = 1
+      do {
+        page += 1
+        const response = await getBookmarkItems(target.id, page, BOOKMARKS_PER_PAGE)
+        if (folderRequestRef.current !== request) return
+        const known = new Set(loaded.map(item => item.id))
+        loaded = [...loaded, ...response.items.filter(item => !known.has(item.id))]
+        total = response.pagination.total
+      } while (page < total && loaded.length <= focusItem)
+      pagingRef.current = { page, hasMore: page < total, busy: false }
+      setItems(loaded)
+      setItemIndex(Math.max(0, Math.min(focusItem, loaded.length - 1)))
+      setItemsStatus('ready')
     } catch (err) {
       if (import.meta.env.DEV) console.error('Failed to load bookmark items:', err)
-      if (!append) {
-        setItems([])
-        setHasMore(false)
-      }
-    } finally {
-      setLoading(false)
-      setLoadingMore(false)
+      if (folderRequestRef.current === request) setItemsStatus('error')
     }
-  }, [emitState])
-
-  // Load folders once on mount. Do NOT re-run when parent echoes focus via
-  // onStateChange — that was causing a full-page spinner from ~row 3.
-  useEffect(() => {
-    let cancelled = false
-    async function loadFolders() {
-      setLoading(true)
-      try {
-        const data = await getBookmarkFolders()
-        if (cancelled) return
-        setFolders(data)
-
-        if (!restoredFolderRef.current && initialFolderId != null) {
-          restoredFolderRef.current = true
-          const folder = data.find(f => f.id === initialFolderId) || null
-          const folderIndex = folder
-            ? Math.max(0, data.findIndex(f => f.id === initialFolderId))
-            : initialFolderIndex
-          if (folder) {
-            await loadFolderItemsPage(
-              folder,
-              folderIndex,
-              1,
-              false,
-              initialItemIndexRef.current
-            )
-            return
-          }
-          setViewMode('folders')
-          setFocusedIndex(folderIndex)
-          emitState(null, folderIndex, 0)
-        }
-      } catch (err) {
-        if (import.meta.env.DEV) console.error('Failed to load bookmarks:', err)
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }
-    loadFolders()
-    return () => {
-      cancelled = true
-    }
-    // intentionally mount-only
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const loadMore = useCallback(async () => {
+    const paging = pagingRef.current
+    if (!folder || paging.busy || !paging.hasMore) return
+    paging.busy = true
+    setLoadingMore(true)
+    try {
+      const response = await getBookmarkItems(folder.id, paging.page + 1, BOOKMARKS_PER_PAGE)
+      if (pagingRef.current !== paging) return
+      paging.page += 1
+      paging.hasMore = paging.page < response.pagination.total
+      setItems(prev => {
+        const known = new Set(prev.map(item => item.id))
+        return [...prev, ...response.items.filter(item => !known.has(item.id))]
+      })
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('Failed to load more bookmark items:', err)
+    } finally {
+      paging.busy = false
+      setLoadingMore(false)
+    }
+  }, [folder])
+
+  const restoreRef = useRef(initialFolderId)
+  const loadFolders = useCallback(async () => {
+    setFoldersStatus('loading')
+    try {
+      const loaded = await getBookmarkFolders()
+      const restoredId = restoreRef.current
+      restoreRef.current = null
+      setFolders(loaded)
+      setFolderIndex(prev => Math.min(prev, loaded.length))
+      const position = loaded.findIndex(candidate => candidate.id === restoredId)
+      if (position >= 0) void openFolder(loaded[position], position, initialItemIndex)
+      setFoldersStatus('ready')
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('Failed to load bookmarks:', err)
+      setFoldersStatus('error')
+    }
+  }, [openFolder, initialItemIndex])
+
+  // Once on mount: the parent echoes focus back through the initial* props.
   useEffect(() => {
-    if (viewMode === 'folders') {
-      emitState(null, focusedIndex, 0)
-    } else if (selectedFolder) {
-      emitState(selectedFolder.id, savedFolderIndex, focusedIndex)
-    }
-  }, [viewMode, focusedIndex, selectedFolder, savedFolderIndex, emitState])
+    void loadFolders()
+    return () => { folderRequestRef.current = null }
+  }, [])
 
-  const loadFolderItems = useCallback((folder: BookmarkFolder, folderIndex: number) => {
-    return loadFolderItemsPage(folder, folderIndex, 1, false, 0)
-  }, [loadFolderItemsPage])
-
-  const loadMore = useCallback(() => {
-    if (!selectedFolder || loadingMore || !hasMore) return
-    loadFolderItemsPage(selectedFolder, savedFolderIndex, currentPage + 1, true)
-  }, [selectedFolder, loadingMore, hasMore, savedFolderIndex, currentPage, loadFolderItemsPage])
-
-  const goBackToFolders = useCallback(() => {
-    setViewMode('folders')
-    setSelectedFolder(null)
+  const backToFolders = useCallback(() => {
+    folderRequestRef.current = null
+    pagingRef.current = { page: 0, hasMore: false, busy: false }
+    setFolder(null)
     setItems([])
-    setHasMore(false)
-    setCurrentPage(1)
-    setFocusedIndex(savedFolderIndex)
-    emitState(null, savedFolderIndex, 0)
-  }, [savedFolderIndex, emitState])
+    setItemIndex(0)
+    setRemoving(false)
+    setLoadingMore(false)
+    setArea('grid')
+    setScrollWithFocus(true)
+  }, [])
 
-  const handleCreateFolder = useCallback(async () => {
-    if (!newFolderName.trim() || actionLoading) return
-    setActionLoading(true)
+  const openDialog = (next: Dialog) => {
+    setDialogError(null)
+    setDialog(next)
+  }
+
+  const runDialogAction = async (action: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    setDialogError(null)
     try {
-      const folder = await createBookmarkFolder(newFolderName.trim())
-      setFolders(prev => [...prev, folder])
-      setNewFolderName('')
-      setShowCreateDialog(false)
+      await action()
+      setDialog(null)
     } catch (err) {
-      if (import.meta.env.DEV) console.error('Failed to create folder:', err)
+      if (import.meta.env.DEV) console.error('Bookmark change failed:', err)
+      setDialogError(t.sectionsActionFailed)
     } finally {
-      setActionLoading(false)
+      setBusy(false)
     }
-  }, [newFolderName, actionLoading])
+  }
 
-  const handleDeleteFolder = useCallback(async () => {
-    const folder = folders[focusedIndex]
-    if (!folder || actionLoading) return
-    setActionLoading(true)
-    try {
-      await deleteBookmarkFolder(folder.id)
-      setFolders(prev => prev.filter(f => f.id !== folder.id))
-      setShowDeleteConfirm(false)
-      setFocusedIndex(prev => Math.max(0, Math.min(prev, folders.length - 2)))
-    } catch (err) {
-      if (import.meta.env.DEV) console.error('Failed to delete folder:', err)
-    } finally {
-      setActionLoading(false)
-    }
-  }, [folders, focusedIndex, actionLoading])
-
-  const handleRemoveItem = useCallback(async () => {
-    if (!selectedFolder || actionLoading) return
-    const item = items[focusedIndex]
-    if (!item) return
-    setActionLoading(true)
-    try {
-      await removeFromBookmark(item.id, selectedFolder.id)
-      setItems(prev => prev.filter(i => i.id !== item.id))
-      setFocusedIndex(prev => Math.max(0, Math.min(prev, items.length - 2)))
-    } catch (err) {
-      if (import.meta.env.DEV) console.error('Failed to remove bookmark item:', err)
-    } finally {
-      setActionLoading(false)
-    }
-  }, [selectedFolder, items, focusedIndex, actionLoading])
-
-  const foldersHandlers = useMemo(() => {
-    if (showCreateDialog || showDeleteConfirm) {
-      return {
-        onLeft: () => setDialogFocusIndex(prev => Math.max(0, prev - 1)),
-        onRight: () => setDialogFocusIndex(prev => Math.min(2, prev + 1)),
-        onEnter: () => {
-          if (showCreateDialog) {
-            if (dialogFocusIndex <= 1) setShowCreateDialog(false)
-            else handleCreateFolder()
-          } else if (showDeleteConfirm) {
-            if (dialogFocusIndex === 0) setShowDeleteConfirm(false)
-            else handleDeleteFolder()
-          }
-        },
-        onBack: () => {
-          setShowCreateDialog(false)
-          setShowDeleteConfirm(false)
-        }
-      }
-    }
-
-    return {
-      onLeft: onNavigateToMenu,
-      onUp: () => {
-        setScrollWithFocus(true)
-        setFocusedIndex(prev => Math.max(0, prev - 1))
-      },
-      onDown: () => {
-        setScrollWithFocus(true)
-        setFocusedIndex(prev => Math.min(folders.length, prev + 1))
-      },
-      onEnter: () => {
-        if (focusedIndex === folders.length) {
-          setShowCreateDialog(true)
-          setNewFolderName(t.newFolderName)
-          setDialogFocusIndex(0)
-        } else {
-          const folder = folders[focusedIndex]
-          if (folder) {
-            loadFolderItems(folder, focusedIndex)
-          }
-        }
-      },
-      onRed: () => {
-        if (folders[focusedIndex]) {
-          setShowDeleteConfirm(true)
-          setDialogFocusIndex(1)
-        }
-      }
-    }
-  }, [folders, focusedIndex, onNavigateToMenu, loadFolderItems, showCreateDialog, showDeleteConfirm, handleCreateFolder, handleDeleteFolder, t, dialogFocusIndex])
-
-  const itemsHandlers = useMemo(() => {
-    const currentRow = Math.floor(focusedIndex / itemsPerRow)
-    const totalRows = Math.ceil(items.length / itemsPerRow)
-    const gridHandlers = createGridNavigationHandlers({
-      itemCount: items.length,
-      itemsPerRow,
-      focusedIndex,
-      setFocusedIndex: (index) => {
-        setScrollWithFocus(true)
-        setFocusedIndex(index)
-      },
-      onSelect: (index) => {
-        const item = items[index]
-        if (item) {
-          onSelectItem(item.id, item)
-        }
-      },
-      onLeftEdge: onNavigateToMenu,
-      onBottomEdge: () => {
-        if (hasMore) loadMore()
-      }
-    })
-
-    return {
-      ...gridHandlers,
-      onDown: () => {
-        gridHandlers.onDown?.()
-        if (currentRow >= totalRows - 2 && hasMore) {
-          loadMore()
-        }
-      },
-      onBack: goBackToFolders,
-      onRed: handleRemoveItem
-    }
-  }, [items, focusedIndex, onNavigateToMenu, onSelectItem, itemsPerRow, goBackToFolders, handleRemoveItem, hasMore, loadMore])
-
-  useKeyboardNavigation(
-    viewMode === 'folders' ? foldersHandlers : itemsHandlers,
-    isActive && !loading
-  )
-
-  useScrollToFocused({
-    containerRef,
-    focusedIndex,
-    itemSelector: '.bookmarks-folder',
-    direction: 'vertical',
-    center: false,
-    itemCount: folders.length + 1,
-    enabled: isActive && !loading && viewMode === 'folders' && scrollWithFocus
+  const createFolder = (name: string) => runDialogAction(async () => {
+    const created = await createBookmarkFolder(name)
+    setScrollWithFocus(true)
+    setFolderIndex(folders.length)
+    setFolders([...folders, created])
   })
 
-  const renderItem = useCallback((item: MovieItem, index: number, focused: boolean) => (
-    <MovieCard
-      movie={item}
-      focused={focused}
-      onHover={() => {
-        setScrollWithFocus(false)
-        setFocusedIndex(index)
-      }}
-      onSelect={() => onSelectItem(item.id, item)}
-    />
-  ), [onSelectItem])
+  const targetFolder = folder || folders[folderIndex]
+  const deleteFolder = () => runDialogAction(async () => {
+    if (!targetFolder) return
+    await deleteBookmarkFolder(targetFolder.id)
+    setFolders(folders.filter(other => other.id !== targetFolder.id))
+    setFolderIndex(Math.max(0, Math.min(folderIndex, folders.length - 2)))
+    if (folder) backToFolders()
+  })
 
-  if (loading && viewMode === 'folders') {
-    return (
-      <div class="category-screen">
-        <h1 class="category-title">{t.menuBookmarks}</h1>
-        <LoadingState />
-      </div>
-    )
+  const targetItem = items[itemIndex]
+  const removeItem = () => runDialogAction(async () => {
+    if (!folder || !targetItem) return
+    await removeFromBookmark(targetItem.id, folder.id)
+    setItems(items.filter(other => other.id !== targetItem.id))
+    setItemIndex(Math.max(0, Math.min(itemIndex, items.length - 2)))
+    setFolders(folders.map(other => (other.id === folder.id ? { ...other, count: Math.max(0, other.count - 1) } : other)))
+    if (items.length === 1) setRemoving(false)
+  })
+
+  const status = folder ? itemsStatus : foldersStatus
+  const tools: { id: ToolId; label: string }[] = !folder || status !== 'ready' ? [] : [
+    ...(items.length > 0 ? [{ id: 'remove' as const, label: t.bookmarksRemoveItem }] : []),
+    { id: 'delete', label: t.deleteFolder }
+  ]
+  const focusedTool = Math.min(toolIndex, Math.max(0, tools.length - 1))
+  const runTool = (id: ToolId) => {
+    if (id === 'delete') {
+      openDialog('deleteFolder')
+    } else {
+      setRemoving(!removing)
+      if (!removing) {
+        setScrollWithFocus(true)
+        setArea('grid')
+      }
+    }
   }
 
-  if (loading && viewMode === 'items') {
-    return (
-      <div class="category-screen">
-        <h1 class="category-title">{selectedFolder?.title || t.menuBookmarks}</h1>
-        <LoadingState />
-      </div>
-    )
+  const selectItem = (item: MovieItem) => {
+    if (removing) openDialog('removeItem')
+    else onSelectItem(item.id, item)
   }
 
-  if (viewMode === 'items' && selectedFolder) {
-    return (
-      <GridScreen
-        title={selectedFolder.title}
-        loading={false}
-        items={items}
-        focusedIndex={focusedIndex}
-        itemsPerRow={itemsPerRow}
-        scrollToFocused={scrollWithFocus}
-        renderItem={renderItem}
-        getItemKey={(item) => item.id}
-        emptyMessage={t.errorNoItems}
-        containerRef={containerRef}
-        cardWidth={cardWidth}
-        footer={loadingMore ? (
-          <div class="category-loading-more">
-            <LoadingState />
-          </div>
-        ) : null}
-      />
-    )
+  const activateFolder = (index: number) => {
+    if (index === folders.length) openDialog('create')
+    else if (folders[index]) void openFolder(folders[index], index)
+  }
+
+  const showsGrid = status === 'ready' && (!folder || items.length > 0)
+  /** Empty folder: only its toolbar and the message are left to focus. */
+  const messageActive = !dialog && !showsGrid && area === 'grid'
+
+  const getHandlers = (): KeyboardHandlers => {
+    if (area === 'tools') {
+      return {
+        onLeft: () => (focusedTool > 0 ? setToolIndex(focusedTool - 1) : onNavigateToMenu()),
+        onRight: () => setToolIndex(Math.min(tools.length - 1, focusedTool + 1)),
+        onDown: () => {
+          setScrollWithFocus(true)
+          setArea('grid')
+        },
+        onEnter: () => { if (tools[focusedTool]) runTool(tools[focusedTool].id) },
+        onBack: removing ? () => setRemoving(false) : backToFolders
+      }
+    }
+    if (!folder) {
+      return {
+        ...createGridNavigationHandlers({
+          itemCount: folders.length + 1,
+          itemsPerRow: FOLDER_COLUMNS,
+          focusedIndex: folderIndex,
+          setFocusedIndex: index => {
+            setScrollWithFocus(true)
+            setFolderIndex(index)
+          },
+          onSelect: activateFolder,
+          onLeftEdge: onNavigateToMenu
+        }),
+        onBack: onNavigateToMenu,
+        onRed: () => { if (folders[folderIndex]) openDialog('deleteFolder') }
+      }
+    }
+    const grid = createGridNavigationHandlers({
+      itemCount: items.length,
+      itemsPerRow,
+      focusedIndex: itemIndex,
+      setFocusedIndex: index => {
+        setScrollWithFocus(true)
+        setItemIndex(index)
+      },
+      onSelect: index => { if (items[index]) selectItem(items[index]) },
+      onLeftEdge: onNavigateToMenu,
+      onTopEdge: () => setArea('tools')
+    })
+    return {
+      ...grid,
+      onDown: () => {
+        grid.onDown?.()
+        if (itemIndex + itemsPerRow * 3 >= items.length) void loadMore()
+      },
+      onBack: removing ? () => setRemoving(false) : backToFolders,
+      onRed: () => { if (targetItem) openDialog('removeItem') }
+    }
+  }
+  useKeyboardNavigation(dialog || messageActive ? forwardKeys(dialog ? dialogKeys : messageKeys) : getHandlers(), isActive)
+
+  useScrollToFocused({
+    containerRef: scrollRef,
+    focusedIndex: folderIndex,
+    itemSelector: '.bookmarks-folder',
+    itemCount: folders.length + 1,
+    enabled: !folder && showsGrid && scrollWithFocus
+  })
+
+  const message = () => {
+    if (status === 'loading') return { loading: true, text: t.loading, hint: folder ? undefined : t.sectionsBackHint }
+    const back = folder ? [{ label: t.bookmarksBack, onSelect: backToFolders }] : []
+    if (status === 'error') {
+      const retry = {
+        label: t.retry,
+        onSelect: () => { void (folder ? openFolder(folder, folderIndex, itemIndex) : loadFolders()) }
+      }
+      return { text: t.errorLoading, actions: [retry, ...back] }
+    }
+    return { text: t.bookmarksEmptyFolder, actions: back }
   }
 
   return (
-    <div class="category-screen" ref={containerRef}>
-      <h1 class="category-title">{t.menuBookmarks}</h1>
-      <div class="bookmarks-folders">
-        {folders.map((folder, index) => (
-          <div
-            key={folder.id}
-            class={`bookmarks-folder ${focusedIndex === index ? 'focused' : ''}`}
-            onMouseEnter={() => {
-              setScrollWithFocus(false)
-              setFocusedIndex(index)
-            }}
-            onClick={() => loadFolderItems(folder, index)}
-          >
-            <div class="bookmarks-folder-title">{folder.title}</div>
-            <div class="bookmarks-folder-count">{folder.count}</div>
+    <div class="section-screen bookmarks-screen">
+      <div class="section-head">
+        <h1 class="ui-title">{folder ? folder.title : t.menuBookmarks}</h1>
+        {tools.length > 0 && (
+          <div class="section-tools">
+            {tools.map((tool, index) => (
+              <button
+                key={tool.id}
+                type="button"
+                class={`ui-pill bookmarks-tool-${tool.id} ${tool.id === 'remove' && removing ? 'active' : ''} ${area === 'tools' && focusedTool === index ? 'focused' : ''}`}
+                onMouseEnter={() => {
+                  if (!isPointerActive()) return
+                  setArea('tools')
+                  setToolIndex(index)
+                }}
+                onClick={() => runTool(tool.id)}
+              >
+                {tool.id === 'remove' && <RemoteKeyDots color="red" />}
+                {tool.label}
+              </button>
+            ))}
           </div>
-        ))}
-        <div
-          class={`bookmarks-folder bookmarks-folder-create ${focusedIndex === folders.length ? 'focused' : ''}`}
-          onMouseEnter={() => {
-            setScrollWithFocus(false)
-            setFocusedIndex(folders.length)
-          }}
-          onClick={() => {
-            setShowCreateDialog(true)
-            setNewFolderName(t.newFolderName)
-          }}
-        >
-          <div class="bookmarks-folder-title">+ {t.createFolder}</div>
-        </div>
+        )}
+        {!folder && folders.length > 0 && showsGrid && (
+          <div class="ui-hint bookmarks-hint">
+            <RemoteKeyDots color="red" />
+            {t.deleteFolder}
+          </div>
+        )}
+        {removing && <div class="ui-hint bookmarks-hint">{t.bookmarksRemoveHint}</div>}
       </div>
-      {folders.length > 0 && (
-        <div class="bookmarks-hint">{t.deleteFolder}: Red</div>
+
+      {!showsGrid && (
+        <ScreenMessage
+          key={`${folder ? folder.id : 'folders'}-${status}`}
+          {...message()}
+          keys={messageKeys}
+          hasFocus={messageActive}
+          onBack={folder ? backToFolders : onNavigateToMenu}
+          onLeftEdge={onNavigateToMenu}
+          onTopEdge={tools.length > 0 ? () => setArea('tools') : undefined}
+        />
       )}
 
-      {showCreateDialog && (
-        <div class="bookmarks-dialog-overlay">
-          <div class="bookmarks-dialog">
-            <h2>{t.createFolder}</h2>
-            <input
-              type="text"
-              class={`bookmarks-dialog-input ${dialogFocusIndex === 0 ? 'focused' : ''}`}
-              value={newFolderName}
-              onInput={(e) => setNewFolderName((e.target as HTMLInputElement).value)}
+      {showsGrid && (
+        <div class="section-scroll" key={folder ? `items-${folder.id}` : 'folders'} ref={scrollRef}>
+          {folder ? (
+            <PosterGrid
+              items={items}
+              focusedIndex={itemIndex}
+              hasFocus={area === 'grid'}
+              itemsPerRow={itemsPerRow}
+              scrollRef={scrollRef}
+              scrollToFocused={scrollWithFocus}
+              onHover={index => {
+                setScrollWithFocus(false)
+                setArea('grid')
+                setItemIndex(index)
+              }}
+              onSelect={(item, index) => {
+                setArea('grid')
+                setItemIndex(index)
+                selectItem(item)
+              }}
             />
-            <div class="bookmarks-dialog-buttons">
-              <button
-                class={`bookmarks-dialog-button ${dialogFocusIndex === 1 ? 'focused' : ''}`}
-                onClick={() => setShowCreateDialog(false)}
-                disabled={actionLoading}
+          ) : (
+            <div class="bookmarks-folders">
+              {folders.map((entry, index) => (
+                <div
+                  key={entry.id}
+                  class={`bookmarks-folder ${folderIndex === index ? 'focused' : ''}`}
+                  onMouseEnter={() => {
+                    if (!isPointerActive()) return
+                    setScrollWithFocus(false)
+                    setFolderIndex(index)
+                  }}
+                  onClick={() => activateFolder(index)}
+                >
+                  <div class="bookmarks-folder-title">{entry.title}</div>
+                  <div class="bookmarks-folder-count"><FilmIcon size={28} /><span>{entry.count}</span></div>
+                </div>
+              ))}
+              <div
+                class={`bookmarks-folder bookmarks-folder-create ${folderIndex === folders.length ? 'focused' : ''}`}
+                onMouseEnter={() => {
+                  if (!isPointerActive()) return
+                  setScrollWithFocus(false)
+                  setFolderIndex(folders.length)
+                }}
+                onClick={() => {
+                  setFolderIndex(folders.length)
+                  openDialog('create')
+                }}
               >
-                Cancel
-              </button>
-              <button
-                class={`bookmarks-dialog-button bookmarks-dialog-button-primary ${dialogFocusIndex === 2 ? 'focused' : ''}`}
-                onClick={handleCreateFolder}
-                disabled={actionLoading || !newFolderName.trim()}
-              >
-                {actionLoading ? '...' : 'OK'}
-              </button>
+                <div class="bookmarks-folder-title">+ {t.createFolder}</div>
+              </div>
             </div>
-          </div>
+          )}
+          {loadingMore && <div class="section-more"><LoadingSpinner /></div>}
         </div>
       )}
 
-      {showDeleteConfirm && (
-        <div class="bookmarks-dialog-overlay">
-          <div class="bookmarks-dialog">
-            <h2>{t.deleteFolder}</h2>
-            <p>{t.confirmDelete}</p>
-            <p class="bookmarks-dialog-folder-name">{folders[focusedIndex]?.title}</p>
-            <div class="bookmarks-dialog-buttons">
-              <button
-                class={`bookmarks-dialog-button ${dialogFocusIndex === 0 ? 'focused' : ''}`}
-                onClick={() => setShowDeleteConfirm(false)}
-                disabled={actionLoading}
-              >
-                Cancel
-              </button>
-              <button
-                class={`bookmarks-dialog-button bookmarks-dialog-button-danger ${dialogFocusIndex === 1 ? 'focused' : ''}`}
-                onClick={handleDeleteFolder}
-                disabled={actionLoading}
-              >
-                {actionLoading ? '...' : t.deleteFolder}
-              </button>
-            </div>
-          </div>
-        </div>
+      {dialog === 'create' && (
+        <CreateFolderDialog
+          busy={busy}
+          error={dialogError}
+          keys={dialogKeys}
+          onCreate={name => { void createFolder(name) }}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'deleteFolder' && targetFolder && (
+        <ConfirmDialog
+          title={t.confirmDelete}
+          confirmLabel={t.deleteFolder}
+          busy={busy}
+          error={dialogError}
+          keys={dialogKeys}
+          onConfirm={() => { void deleteFolder() }}
+          onCancel={() => setDialog(null)}
+        >
+          <p class="bookmarks-dialog-name">{targetFolder.title} ({targetFolder.count})</p>
+        </ConfirmDialog>
+      )}
+      {dialog === 'removeItem' && targetItem && (
+        <ConfirmDialog
+          title={t.bookmarksRemoveConfirm}
+          confirmLabel={t.bookmarksRemoveItem}
+          busy={busy}
+          error={dialogError}
+          keys={dialogKeys}
+          onConfirm={() => { void removeItem() }}
+          onCancel={() => setDialog(null)}
+        >
+          <p class="bookmarks-dialog-name">{cardTitleForLanguage(targetItem.title, language)}</p>
+        </ConfirmDialog>
       )}
     </div>
   )
