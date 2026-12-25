@@ -22,8 +22,10 @@ Packages are published via [GitHub Releases](https://github.com/sheVadead/KPuppy
 - Catalogs: movies, series, concerts, documentaries, TV shows, 3D
 - Live TV (HLS) and collections («Подборки»)
 - Continue watching, bookmarks, «Я смотрю», history, search (webOS keyboard / Magic Remote voice)
-- Title card with plot, cast, similar titles (grid), playback quality
+- Home screen with a large picture and facts of the focused title; «Continue watching» resumes on one OK
+- Title page with plot, cast, seasons and episodes, similar titles, playback quality
 - Built-in and native webOS players; audio tracks and subtitles; resume from last position
+- Two subtitle tracks at once in the built-in player (main and additional), remembered per title
 - Magic Remote pointer/click across the UI; languages: Russian, Ukrainian, English, German
 
 ### My Cinema
@@ -77,6 +79,7 @@ Shared project knowledge:
 
 - [Performance baseline, backlog, and multi-agent hand-offs](docs/PERFORMANCE.md)
 - [Release and Homebrew publishing](docs/RELEASE.md)
+- [Design principles and building blocks](docs/REDESIGN.md)
 - [webOS large-image rendering constraints](.cursor/rules/webos-image-rendering.mdc)
 
 Capture README screenshots (device-code login once; tokens in gitignored `.kpuppy-tokens.json`):
@@ -102,3 +105,6 @@ ares-launch com.kpuppy.app
 MIT — see [LICENSE](LICENSE).
 
 This project is based on [twttr/KPuppy](https://github.com/twttr/KPuppy) (MIT). Modifications in this fork © 2026 darkpal.
+
+Bundled fonts Golos Text and Sofia Sans Extra Condensed: SIL Open Font License 1.1,
+see [webos-meta/FONT-LICENSES.txt](webos-meta/FONT-LICENSES.txt).
