@@ -55,7 +55,7 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 673 passing (unreleased) | `npm run test:run` |
+| Automated tests | 679 passing (unreleased) | `npm run test:run` |
 | Production bundle | 634.43 kB | Vite build output |
 | Production bundle, gzip | 190.39 kB | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
@@ -84,6 +84,14 @@ not add new lint debt.
 
 Device checks: opening details for the first time, memory after the base is
 loaded (it stays in memory until exit), D-pad between the two lists.
+
+### v0.1.15
+
+Not an optimization. Subtitles are drawn by `SubtitleOverlay` instead of
+`<track>`, after a TV report of tracks that load but never appear. The overlay
+polls `currentTime` every 100 ms only while subtitles are on; `PlayerScreen`
+does not re-render, and the overlay itself does so only when the text changes.
+Verified in jsdom and desktop Chromium only; check smoothness on a TV.
 
 ### v0.1.12
 

@@ -148,6 +148,7 @@ export interface Translations {
   audio: string
   subtitles: string
   subtitlesOff: string
+  subtitlesFailed: string
   original: string
 
   // Player
@@ -345,6 +346,7 @@ const en: Translations = {
   audio: 'Audio',
   subtitles: 'Subtitles',
   subtitlesOff: 'Off',
+  subtitlesFailed: 'failed to load',
   original: 'Original',
 
   player: 'Player',
@@ -534,6 +536,7 @@ const ru: Translations = {
   audio: 'Озвучка',
   subtitles: 'Субтитры',
   subtitlesOff: 'Выкл',
+  subtitlesFailed: 'не удалось загрузить',
   original: 'Оригинал',
 
   player: 'Плеер',
@@ -723,6 +726,7 @@ const de: Translations = {
   audio: 'Audio',
   subtitles: 'Untertitel',
   subtitlesOff: 'Aus',
+  subtitlesFailed: 'Laden fehlgeschlagen',
   original: 'Original',
 
   player: 'Player',
@@ -912,6 +916,7 @@ const uk: Translations = {
   audio: 'Озвучення',
   subtitles: 'Субтитри',
   subtitlesOff: 'Вимк',
+  subtitlesFailed: 'не вдалося завантажити',
   original: 'Оригінал',
 
   player: 'Плеєр',

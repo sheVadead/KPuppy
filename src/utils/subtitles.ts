@@ -116,15 +116,21 @@ export function summarizeSubtitleTracks(subs: Subtitle[]): string {
     .join(' · ')
 }
 
-/** Convert remote SRT (or plain text) to a blob: URL for <track src>. ValeraGin-style lazy convert. */
-export async function convertSrtUrlToVtt(src: string, signal?: AbortSignal): Promise<string | null> {
+export interface SubtitleCue {
+  start: number
+  end: number
+  text: string
+}
+
+/** Fetch a remote SRT or VTT file; null when it cannot be read or has no cues. */
+export async function fetchSubtitleCues(src: string): Promise<SubtitleCue[] | null> {
   try {
-    const response = await fetch(src, signal ? { signal } : undefined)
+    const response = await fetch(src)
     if (!response.ok) return null
 
     const buffer = await response.arrayBuffer()
     let text = new TextDecoder('utf-8').decode(buffer)
-    if (text.includes('�')) {
+    if (text.includes('\uFFFD')) {
       try {
         text = new TextDecoder('windows-1251').decode(buffer)
       } catch {
@@ -132,46 +138,63 @@ export async function convertSrtUrlToVtt(src: string, signal?: AbortSignal): Pro
       }
     }
 
-    const trimmed = text.trimStart()
-    const vttBody = trimmed.startsWith('WEBVTT')
-      ? text
-      : srtToVtt(text)
-
-    const blob = new Blob([vttBody], { type: 'text/vtt' })
-    return URL.createObjectURL(blob)
+    const cues = parseSubtitleCues(text)
+    return cues.length > 0 ? cues : null
   } catch {
     return null
   }
 }
 
-export function srtToVtt(srt: string): string {
-  let vtt = 'WEBVTT\n\n'
-  const lines = srt.trim().split(/\r?\n/)
-  let i = 0
+const CUE_TIMING = /(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})/
 
-  while (i < lines.length) {
-    if (/^\d+$/.test(lines[i]?.trim())) {
-      i++
-    }
-
-    if (lines[i] && lines[i].includes('-->')) {
-      const timestamp = lines[i].replace(/,/g, '.')
-      vtt += timestamp + '\n'
-      i++
-
-      while (i < lines.length && lines[i]?.trim() !== '') {
-        vtt += lines[i] + '\n'
-        i++
-      }
-      vtt += '\n'
-    }
-    i++
-  }
-
-  return vtt
+function toSeconds(h: string | undefined, m: string, s: string, fraction: string): number {
+  return Number(h || 0) * 3600 + Number(m) * 60 + Number(s) + Number(`0.${fraction}`)
 }
 
-export function isSrtUrl(url: string, file?: string): boolean {
-  const target = `${file || ''} ${url}`.toLowerCase()
-  return target.includes('.srt')
+const ENTITIES: Record<string, string> = {
+  '&lt;': '<', '&gt;': '>', '&nbsp;': ' ', '&quot;': '"', '&#39;': "'", '&lrm;': '', '&rlm;': '', '&amp;': '&'
+}
+
+/** Drop <i>, <c.x>, {\an8} and similar markup; the overlay renders plain text. */
+function cleanCueText(text: string): string {
+  return text
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(/\{\\[^}]*\}/g, '')
+    .replace(/&(?:lt|gt|nbsp|quot|#39|lrm|rlm|amp);/g, entity => ENTITIES[entity])
+    .trim()
+}
+
+/** Parse SRT or WebVTT, sorted by start time. */
+export function parseSubtitleCues(source: string): SubtitleCue[] {
+  const lines = source.split(/\r\n|\r|\n/)
+  const cues: SubtitleCue[] = []
+
+  for (let i = 0; i < lines.length; i++) {
+    const timing = CUE_TIMING.exec(lines[i])
+    if (!timing) continue
+
+    const body: string[] = []
+    while (i + 1 < lines.length && lines[i + 1].trim() !== '' && !CUE_TIMING.test(lines[i + 1])) {
+      i++
+      body.push(lines[i])
+    }
+    const text = cleanCueText(body.join('\n'))
+    if (!text) continue
+    cues.push({
+      start: toSeconds(timing[1], timing[2], timing[3], timing[4]),
+      end: toSeconds(timing[5], timing[6], timing[7], timing[8]),
+      text
+    })
+  }
+
+  return cues.sort((a, b) => a.start - b.start)
+}
+
+export function subtitleTextAt(cues: SubtitleCue[], time: number): string {
+  const active: string[] = []
+  for (const cue of cues) {
+    if (cue.start > time) break
+    if (time < cue.end) active.push(cue.text)
+  }
+  return active.join('\n')
 }

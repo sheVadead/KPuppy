@@ -2,7 +2,7 @@
 
 Feed used by Homebrew Channel:
 
-`https://raw.githubusercontent.com/darkpal/KPuppy/main/homebrew/apps.json`
+`https://raw.githubusercontent.com/sheVadead/KPuppy/main/homebrew/apps.json`
 
 That file’s `manifestUrl` must point at the **current** release manifest. Updating only the GitHub Release is not enough if `apps.json` still pins an older tag.
 
@@ -13,7 +13,7 @@ enough:
 
 1. Bump `version` in `package.json` to `0.1.X`.
 2. In `homebrew/apps.json` set `manifestUrl` to
-   `https://github.com/darkpal/KPuppy/releases/download/v0.1.X/com.kpuppy.app.manifest.json`.
+   `https://github.com/sheVadead/KPuppy/releases/download/v0.1.X/com.kpuppy.app.manifest.json`.
 3. Commit as `Release v0.1.X: …` and push / merge to `main`.
 
 The workflow then runs the tests, builds, packages the IPK, writes the manifest
@@ -22,8 +22,7 @@ with both files. It skips versions that already have a release and can also be
 started by hand from the Actions tab. Until it finishes (a couple of minutes)
 the feed points at a manifest that does not exist yet.
 
-Optional repository secrets used by the build: `VITE_SENTRY_DSN`,
-`VITE_CLIENT_SECRET`.
+Optional repository secret used by the build: `VITE_CLIENT_SECRET`.
 
 ## Steps (manual fallback)
 
@@ -38,7 +37,7 @@ SHA=$(shasum -a 256 "$IPK" | cut -d' ' -f1)
 # write com.kpuppy.app.manifest.json with version, ipkUrl, ipkHash.sha256
 
 gh release create v0.1.X "$IPK" com.kpuppy.app.manifest.json \
-  --repo darkpal/KPuppy --target main --title "v0.1.X" --notes "…"
+  --repo sheVadead/KPuppy --target main --title "v0.1.X" --notes "…"
 ```
 
 ## Common failure
@@ -62,7 +61,7 @@ First prove the public artifact is intact:
 
 ```bash
 curl -L -o /tmp/kpuppy.ipk \
-  https://github.com/darkpal/KPuppy/releases/download/v0.0.X/com.kpuppy.app_0.0.X_all.ipk
+  https://github.com/sheVadead/KPuppy/releases/download/v0.0.X/com.kpuppy.app_0.0.X_all.ipk
 shasum -a 256 /tmp/kpuppy.ipk
 ares-package -c dist
 ares-package -I /tmp/kpuppy.ipk

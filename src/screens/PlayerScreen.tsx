@@ -5,7 +5,8 @@ import { withHlsAudioIndex, getStreamUrl, getAvailableQualities } from '../webos
 import { saveAudioPreference, getAudioTrackName } from '../storage'
 import { KEY_CODES } from '../hooks'
 import { useI18n } from '../i18n'
-import { convertSrtUrlToVtt, isSrtUrl, sortSubtitleTracks, subtitleLanguageLabel } from '../utils/subtitles'
+import { SubtitleOverlay } from '../components/SubtitleOverlay'
+import { SubtitleCue, fetchSubtitleCues, sortSubtitleTracks, subtitleLanguageLabel } from '../utils/subtitles'
 import type { EpisodeNavigationTarget, SeasonSummary } from '../utils/episodes'
 import { isVideosSummary } from '../utils/videoVersions'
 import {
@@ -176,7 +177,9 @@ export function PlayerScreen({
   const [duration, setDuration] = useState(0)
   const [buffered, setBuffered] = useState(0)
   const [subtitleLoading, setSubtitleLoading] = useState(false)
-  const vttCacheRef = useRef<Map<string, string>>(new Map())
+  const [subtitleFailed, setSubtitleFailed] = useState(false)
+  const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[] | null>(null)
+  const subtitleCacheRef = useRef<Map<string, SubtitleCue[]>>(new Map())
   const subtitleRequestRef = useRef(0)
   const audioApplyTimerRef = useRef<number>(0)
   const pendingAudioIndexRef = useRef<number | null>(null)
@@ -243,6 +246,8 @@ export function PlayerScreen({
       clearVideoTracks(videoRef.current)
     }
     setSubtitleLoading(false)
+    setSubtitleFailed(false)
+    setSubtitleCues(null)
     setUseMseHls(false)
     setIsLiveStream(false)
     setLiveDiagLines(null)
@@ -441,14 +446,6 @@ export function PlayerScreen({
     const rect = bar.getBoundingClientRect()
     if (rect.width <= 0) return null
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-  }, [])
-
-  useEffect(() => {
-    const cache = vttCacheRef.current
-    return () => {
-      cache.forEach(url => URL.revokeObjectURL(url))
-      cache.clear()
-    }
   }, [])
 
   const formatTime = (seconds: number): string => {
@@ -709,56 +706,25 @@ export function PlayerScreen({
     if (!video) return
 
     clearVideoTracks(video)
+    setSubtitleCues(null)
 
-    if (index < 0) {
+    const sub = selectableSubs[index]
+    if (!sub?.url) {
       setSubtitleLoading(false)
       return
     }
 
-    const sub = selectableSubs[index]
-    if (!sub?.url) return
-
     const requestId = ++subtitleRequestRef.current
-
-    try {
-      let src = sub.url
-      if (isSrtUrl(sub.url, sub.file)) {
-        const cached = vttCacheRef.current.get(sub.url)
-        if (cached) {
-          src = cached
-        } else {
-          setSubtitleLoading(true)
-          const converted = await convertSrtUrlToVtt(sub.url)
-          if (requestId !== subtitleRequestRef.current) return
-          if (!converted) {
-            if (import.meta.env.DEV) console.error('Subtitle convert failed:', sub.lang)
-            return
-          }
-          vttCacheRef.current.set(sub.url, converted)
-          src = converted
-        }
-      }
-
+    let cues = subtitleCacheRef.current.get(sub.url) || null
+    if (!cues) {
+      setSubtitleLoading(true)
+      cues = await fetchSubtitleCues(sub.url)
       if (requestId !== subtitleRequestRef.current) return
-
-      const track = document.createElement('track')
-      track.kind = 'subtitles'
-      track.src = src
-      track.srclang = sub.lang
-      track.label = subtitleLanguageLabel(sub.lang, sub.forced)
-      track.default = true
-      video.appendChild(track)
-
-      const applyShowing = () => {
-        if (track.track) track.track.mode = 'showing'
-      }
-      track.addEventListener('load', applyShowing)
-      applyShowing()
-    } finally {
-      if (requestId === subtitleRequestRef.current) {
-        setSubtitleLoading(false)
-      }
+      setSubtitleLoading(false)
+      if (cues) subtitleCacheRef.current.set(sub.url, cues)
     }
+    setSubtitleFailed(!cues)
+    setSubtitleCues(cues)
   }, [selectableSubs, clearVideoTracks])
 
   const flushSubtitleSelection = useCallback(() => {
@@ -776,6 +742,7 @@ export function PlayerScreen({
     pendingSubtitleIndexRef.current = index
     subtitleRequestRef.current += 1
     setSubtitleLoading(false)
+    setSubtitleFailed(false)
 
     if (!options?.debounce) {
       clearSubtitleApplyTimer()
@@ -1332,6 +1299,10 @@ export function PlayerScreen({
         preload="metadata"
       />
 
+      {subtitleCues && (
+        <SubtitleOverlay videoRef={videoRef} cues={subtitleCues} raised={controls.visible} />
+      )}
+
       {errorMessage && (
         <div class="player-error">
           <div class="player-error-title">Playback Error</div>
@@ -1552,6 +1523,7 @@ export function PlayerScreen({
                   >
                     {subtitleLanguageLabel(sub.lang, sub.forced)}
                     {subtitleLoading && idx === controls.selectedSubtitleIndex ? ` (${t.loading})` : ''}
+                    {subtitleFailed && idx === controls.selectedSubtitleIndex ? ` (${t.subtitlesFailed})` : ''}
                   </button>
                 ))}
               </div>
