@@ -5,7 +5,7 @@ for humans and multiple coding agents: read it before profiling or changing a
 performance-sensitive path, and update it when a finding is confirmed, fixed,
 rejected, or superseded.
 
-Last updated: **2026-12-25**, release **v0.1.16**.
+Last updated: **2026-12-25**, release **v0.2.0** (redesign, see [`REDESIGN.md`](REDESIGN.md)).
 
 ## 1. Product and platform constraints
 
@@ -55,9 +55,9 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 697 passing (v0.1.16) | `npm run test:run` |
-| Production bundle | 634.43 kB | Vite build output |
-| Production bundle, gzip | 190.39 kB | Vite build output |
+| Automated tests | 891 passing (v0.2.0) | `npm run test:run` |
+| Production bundle | 730.7 kB (v0.2.0; about 86 kB of it are fonts) | Vite build output |
+| Production bundle, gzip | 264.6 kB (v0.2.0) | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
 | Continue Watching metadata concurrency | maximum 3 | worker pool in `enrichMovieItemsMeta` |
 | Player time UI updates | maximum 1 per displayed second | integer-second guard |
@@ -72,6 +72,32 @@ Collections/History. There are also two existing `no-explicit-any` warnings in
 not add new lint debt.
 
 ## 4. Implemented optimizations
+
+### v0.2.0: redesign (new UI; not measured on a TV)
+
+Costs were kept down as follows. All numbers are proxies: desktop Chromium with
+software rendering, mocked API, 6x CPU throttle.
+
+| Area | Current design | Evidence |
+| --- | --- | --- |
+| Side menu | Overlays the screen; the content width changes only when the menu is pinned | Opening it no longer reflows grids |
+| Focus plate | A `::before` that exists only on the focused card | An `opacity: 0` plate on every card added a compositing effect per card to each frame; removing it cut Layerize time by about 25% |
+| Stage and catalogue panel text | `useCalmValue`: a single key press updates at once, a held key only when it ends | Layout time while holding Right in the catalogue 124 -> 56 ms |
+| Stage and panel art | Starts 300 ms after the last key; off-DOM preload, then a canvas of the shown size that mounts after preload; at most one more layer fading in | No request or decode while a key is held |
+| Home shelves | Distant shelves are placeholders; they are built one by one after 400 ms without keys, their posters only near the viewport | Mounted cards 10 s after a cold start 91 -> 41 at first; same 23 API requests |
+| Grid (`VirtualGrid`) | Tracks whole visible rows, not pixels; buffer 24 -> 14 cards; glides instead of jumping | 2 cards re-render per step, 0 when panel details arrive |
+| Episodes | Windowed shelf on the title page (closes P0 item 4) | 30 seasons x 120 episodes: at most 12 cards mounted |
+| Subtitles | One 100 ms timer for both tracks, only while a loaded track is on; binary search over a prebuilt timeline | No player re-render |
+| Key seeking | The target moves first; the stream seeks once, on release or after a pause | One seek per hold |
+| My Cinema ticket | One canvas of about 800x520, loaded after 300 ms | Request limits unchanged |
+
+Against v0.1.16, holding Right on Home drops no frames in either version.
+Holding Down is **not** better: 5-6 dropped frames in 0.9 s against 0-1 (noisy:
+v0.1.16 itself ranged from 0 to 10), because rows now glide and posters decode on
+the way. Layout and script time per step are higher too, as focus now also drives
+the stage. Check first on a TV: holding Down on Home and in a catalogue. If it
+stutters, shorten or drop the vertical glide, then the shelf dimming.
+`will-change` on the shelf tracks must stay: without it 19-28 frames were dropped.
 
 ### v0.1.16: "My Cinema" screen (new feature, not an optimization)
 
@@ -219,11 +245,8 @@ based on likely TV impact.
    The focused option moves without stream reloads. OK or a pointer click applies
    the selection. An automated test covers D-pad navigation, Back, and OK.
 
-4. **Large season screens can mount too many episode images.**
-   `VirtualGrid` now defaults to a render buffer of 24 (v0.1.9), but multiple
-   season grids can still coexist. Measure DOM nodes and memory for a
-   long-running series. Options include a smaller buffer for unfocused seasons
-   or mounting only the focused season grid.
+4. **Large season screens: fixed in v0.2.0.** Episodes are a windowed shelf on the
+   title page.
 
 ### P1 — meaningful, measure before implementation
 

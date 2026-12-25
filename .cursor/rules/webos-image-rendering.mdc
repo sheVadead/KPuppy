@@ -27,7 +27,7 @@ stall, NOT a JS deadlock, NOT a load/decode-event problem.
 - The banner mounts only after the preload finishes — the DOM mutation itself
   schedules the repaint webOS otherwise drops.
 - The poster is drawn **downscaled onto a screen-sized `<canvas>`**
-  (`drawBannerCover` in src/screens/ItemScreen.tsx), so the compositor only
+  (`drawBannerCover` in src/components/item/ItemBanner.tsx), so the compositor only
   ever sees a ~1920×1080 bitmap. Small card thumbnails are fine as `<img>`.
 
 ## 2. Things that were tried and do NOT work
@@ -51,8 +51,9 @@ stall, NOT a JS deadlock, NOT a load/decode-event problem.
 
 ## 4. Side menu expand ≠ window resize
 
-Expanding the side menu shrinks `.app-with-menu` without firing `window.resize`,
-and Chrome 53 has no `ResizeObserver`. Grids that cache `itemsPerRow` /
+Since v0.2.0 the open menu overlays the screen; only the "pin side panel" setting
+still changes the content width. It does so without firing `window.resize`, and
+Chrome 53 has no `ResizeObserver`. Grids that cache `itemsPerRow` /
 `cardWidth` (esp. `VirtualGrid` totalHeight) then keep a too-small height and
 sections overlap (History movies over series).
 
