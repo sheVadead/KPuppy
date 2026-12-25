@@ -220,4 +220,48 @@ describe('LiveTVScreen', () => {
       expect(mockProps.onPlayChannel).toHaveBeenCalledWith(mockChannel.url, mockChannel.title)
     })
   })
+
+  describe('remote control', () => {
+    const press = (keyCode: number) => fireEvent.keyDown(document, { keyCode })
+    const focused = () => Array.from(document.querySelectorAll('.focused')).map(node => node.textContent)
+    const [LEFT, DOWN, OK, BACK] = [37, 40, 13, 461]
+
+    const channels = Array.from({ length: 7 }, (_, index) => ({ ...mockChannel, id: index, title: `Channel ${index}` }))
+
+    it('opens the menu with Back and Left while loading and in the grid', async () => {
+      vi.mocked(kinopub.getTVChannels).mockResolvedValue(channels)
+      renderWithI18n(<LiveTVScreen {...mockProps} />)
+      press(BACK)
+      press(LEFT)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(2)
+      await waitFor(() => expect(focused()).toEqual(['Channel 0']))
+      press(BACK)
+      press(LEFT)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(4)
+    })
+
+    it('restores the position, moves by rows and plays', async () => {
+      vi.mocked(kinopub.getTVChannels).mockResolvedValue(channels)
+      renderWithI18n(<LiveTVScreen {...mockProps} initialFocusIndex={1} />)
+      await waitFor(() => expect(focused()).toEqual(['Channel 1']))
+      press(DOWN)
+      await waitFor(() => expect(focused()).toEqual(['Channel 6']))
+      press(OK)
+      expect(mockProps.onPlayChannel).toHaveBeenCalledWith(mockChannel.url, 'Channel 6')
+    })
+
+    it('keeps the focus on a channel when the list became shorter', async () => {
+      vi.mocked(kinopub.getTVChannels).mockResolvedValue(channels)
+      renderWithI18n(<LiveTVScreen {...mockProps} initialFocusIndex={40} />)
+      await waitFor(() => expect(focused()).toEqual(['Channel 6']))
+    })
+
+    it('retries with OK after a failure', async () => {
+      vi.mocked(kinopub.getTVChannels).mockRejectedValueOnce(new Error('down')).mockResolvedValue(channels)
+      renderWithI18n(<LiveTVScreen {...mockProps} />)
+      await waitFor(() => expect(focused()).toEqual(['Retry']))
+      press(OK)
+      await waitFor(() => expect(focused()).toEqual(['Channel 0']))
+    })
+  })
 })

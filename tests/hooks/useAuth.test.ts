@@ -15,7 +15,7 @@ vi.mock('../../src/api/kinopub', async () => {
   }
 })
 
-import { requestDeviceCode, pollForToken, registerDevice } from '../../src/api/kinopub'
+import { ApiError, requestDeviceCode, pollForToken, registerDevice } from '../../src/api/kinopub'
 
 const mockRequestDeviceCode = vi.mocked(requestDeviceCode)
 const mockPollForToken = vi.mocked(pollForToken)
@@ -173,5 +173,39 @@ describe('useAuth', () => {
 
     expect(result.current.isAuthenticated).toBe(false)
     expect(localStorage.getItem('kpuppy_tokens')).toBeNull()
+  })
+
+  const code = { code: 'device-code', userCode: 'ABCD', verificationUri: 'https://kino.pub/device', expiresIn: 60, interval: 5 }
+  const begin = async () => {
+    const { result } = renderHook(() => useAuth())
+    await act(async () => { result.current.startAuth() })
+    return result
+  }
+
+  it('reports an expired code and starts over with a new one', async () => {
+    mockRequestDeviceCode.mockResolvedValueOnce(code).mockResolvedValueOnce({ ...code, code: 'second', userCode: 'WXYZ' })
+    mockPollForToken.mockResolvedValue(null)
+    const result = await begin()
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000) })
+    expect(result.current.error).toBe('expired_token')
+    expect(result.current.userCode).toBeNull()
+
+    await act(async () => { result.current.startAuth() })
+    expect(result.current.error).toBeNull()
+    expect(result.current.userCode).toBe('WXYZ')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(mockPollForToken).toHaveBeenLastCalledWith('second')
+  })
+
+  it('keeps waiting through a dropped connection, stops on a refusal', async () => {
+    mockRequestDeviceCode.mockResolvedValueOnce(code)
+    mockPollForToken.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new ApiError('denied', 400))
+    const result = await begin()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(result.current.error).toBeNull()
+    expect(result.current.userCode).toBe('ABCD')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(result.current.error).toBe('denied')
+    expect(result.current.userCode).toBeNull()
   })
 })

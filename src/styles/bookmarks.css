@@ -1,179 +1,93 @@
 .bookmarks-folders {
   display: flex;
-  flex-direction: column;
-  padding: 20px 0;
+  flex-wrap: wrap;
+  margin: 0 -12px;
 }
 
 .bookmarks-folder {
+  position: relative;
   display: flex;
+  flex-direction: column;
   justify-content: space-between;
-  align-items: center;
-  padding: 20px 24px;
-  margin-bottom: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: var(--radius-md);
+  box-sizing: border-box;
+  width: calc(33.33% - 24px);
+  height: 212px;
+  margin: 0 12px 24px;
+  padding: 24px 28px;
+  border-radius: var(--radius-lg);
+  background: var(--seat);
+  color: var(--text);
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease;
-}
-
-.bookmarks-folder:last-child {
-  margin-bottom: 0;
-}
-
-.bookmarks-folder:hover {
-  background: rgba(255, 255, 255, 0.1);
 }
 
 .bookmarks-folder.focused {
-  background: #e50914;
-  transform: scale(1.02);
+  z-index: 1;
+  background: var(--lamp);
+  color: var(--lamp-ink);
+  transform: scale(1.03);
 }
 
 .bookmarks-folder-title {
-  font-size: 22px;
-  font-weight: 500;
-  color: #fff;
+  display: -webkit-box;
+  max-height: 88px;
+  overflow: hidden;
+  font-family: var(--font-title);
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 44px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .bookmarks-folder-count {
-  font-size: 18px;
-  color: rgba(255, 255, 255, 0.6);
-  background: rgba(255, 255, 255, 0.1);
-  padding: 4px 12px;
-  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  font-size: 26px;
+  line-height: 32px;
+  color: var(--mute);
+}
+
+.bookmarks-folder-count span {
+  margin-left: 12px;
 }
 
 .bookmarks-folder.focused .bookmarks-folder-count {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
+  color: var(--lamp-ink);
 }
 
-.bookmarks-folder-create {
-  border: 2px dashed rgba(255, 255, 255, 0.3);
+/* Inset line instead of a border, so the tile keeps the size of its neighbours. */
+.bookmarks-folder-create:not(.focused) {
   background: transparent;
-}
-
-.bookmarks-folder-create:hover {
-  border-color: rgba(255, 255, 255, 0.5);
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.bookmarks-folder-create.focused {
-  border-color: #e50914;
-  background: rgba(229, 9, 20, 0.1);
+  box-shadow: inset 0 0 0 3px var(--line);
 }
 
 .bookmarks-hint {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.4);
-  padding: 8px 0;
-}
-
-.bookmarks-dialog-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
   display: flex;
   align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.bookmarks-dialog {
-  background: #1a1a1a;
-  border-radius: var(--radius-lg);
-  padding: 32px;
-  min-width: 400px;
-  max-width: 90%;
-}
-
-.bookmarks-dialog h2 {
-  margin: 0 0 24px;
-  font-size: 24px;
-  font-weight: 600;
-  color: #fff;
-}
-
-.bookmarks-dialog p {
-  margin: 0 0 16px;
-  font-size: 18px;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.bookmarks-dialog-folder-name {
-  font-weight: 600;
-  color: #fff;
+  flex: none;
+  margin-left: 40px;
 }
 
 .bookmarks-dialog-input {
-  width: 100%;
-  padding: 16px;
-  font-size: 18px;
-  background: #333 !important;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius-md);
-  color: #fff !important;
-  outline: none;
-  margin-bottom: 24px;
+  display: block;
   box-sizing: border-box;
-  -webkit-appearance: none;
-}
-
-.bookmarks-dialog-input:focus,
-.bookmarks-dialog-input.focused {
-  border-color: #e50914;
-}
-
-.bookmarks-dialog-buttons {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.bookmarks-dialog-button {
-  margin-left: 12px;
-  padding: 12px 24px;
-  font-size: 16px;
-  border: none;
+  width: 100%;
+  height: 72px;
+  margin-bottom: 12px;
+  padding: 0 22px;
+  border: 0;
   border-radius: var(--radius-md);
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  transition: background 0.15s ease;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 30px;
 }
 
-.bookmarks-dialog-button:first-child {
-  margin-left: 0;
+.bookmarks-dialog-input.focused {
+  background: var(--lamp);
+  color: var(--lamp-ink);
 }
 
-.bookmarks-dialog-button:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.bookmarks-dialog-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.bookmarks-dialog-button.focused {
-  outline: 3px solid #fff;
-  outline-offset: 2px;
-}
-
-.bookmarks-dialog-button-primary {
-  background: #e50914;
-}
-
-.bookmarks-dialog-button-primary:hover {
-  background: #f40612;
-}
-
-.bookmarks-dialog-button-danger {
-  background: #b71c1c;
-}
-
-.bookmarks-dialog-button-danger:hover {
-  background: #c62828;
+.bookmarks-dialog-name {
+  font-weight: 600;
 }

@@ -1,0 +1,151 @@
+/* Frame, messages and dialogs shared by the section screens. */
+.section-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 40px 0 0 var(--edge);
+  overflow: hidden;
+  background: var(--room);
+}
+
+.section-head {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: 64px;
+  padding-right: var(--edge-right);
+}
+
+.section-head .ui-title {
+  flex: 0 1 auto;
+  min-width: 0;
+
+  /* Room for the marks above capitals (Й, Ё, Ü) inside the clipping box. */
+  margin: -14px 0;
+  padding: 14px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section-head .ui-count {
+  flex: none;
+  align-self: flex-end;
+  margin-bottom: 4px;
+}
+
+.section-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: 40px;
+}
+
+/* The scroller is wider than its content, so a focus plate on the first column
+   is not cut off. */
+.section-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-left: -40px;
+  padding: 28px var(--edge-right) 48px 40px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.section-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.section-more {
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+}
+
+.section-message {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 420px;
+  padding: 0 var(--edge-right) 80px 0;
+}
+
+.section-message > * + * {
+  margin-top: 28px;
+}
+
+.section-message-text {
+  max-width: 900px;
+  font-size: 30px;
+  line-height: 42px;
+  text-align: center;
+  color: var(--text);
+}
+
+.section-message-actions {
+  display: flex;
+}
+
+.section-message-actions .ui-button:last-child {
+  margin-right: 0;
+}
+
+.section-dialog-error {
+  margin-top: 16px;
+  color: #ff9a92;
+}
+
+/* Colour key: a chip in the key's colour with the dots embossed on the remote. */
+.key-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 26px;
+  height: 22px;
+  margin-right: 12px;
+  padding: 0 5px;
+  border-radius: 11px;
+}
+
+.key-dots-red { background: var(--remote-red); }
+.key-dots-green { background: var(--remote-green); }
+.key-dots-yellow { background: var(--remote-yellow); }
+.key-dots-blue { background: var(--remote-blue); }
+
+.key-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0d1513;
+}
+
+.key-dot + .key-dot {
+  margin-left: 4px;
+}
+
+/* 20px cell margins + the 2px card border: posters start at the text margin. */
+.section-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -22px;
+}
+
+.section-grid > div {
+  box-sizing: border-box;
+  width: calc(99.99% / var(--section-columns));
+  padding: 0 20px 34px;
+}
+
+.section-grid .movie-card {
+  width: 100%;
+}

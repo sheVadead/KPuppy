@@ -243,6 +243,26 @@ export interface Translations {
   // area:catalog
 
   // area:sections
+  sectionsCancel: string
+  sectionsBackHint: string
+  sectionsActionFailed: string
+  cinemaTicket: string
+  cinemaDrawing: string
+  cinemaLoosen: string
+  collectionsBack: string
+  bookmarksRemoveItem: string
+  bookmarksRemoveHint: string
+  bookmarksRemoveConfirm: string
+  bookmarksEmptyFolder: string
+  bookmarksBack: string
+  bookmarksNameHint: string
+  bookmarksCreate: string
+  logoutConfirm: string
+  logoutConfirmText: string
+  authScan: string
+  authExpired: string
+  authFailed: string
+  authNewCode: string
 }
 
 const en: Translations = {
@@ -455,6 +475,26 @@ const en: Translations = {
   // area:catalog
 
   // area:sections
+  sectionsCancel: 'Cancel',
+  sectionsBackHint: 'Back opens the menu',
+  sectionsActionFailed: 'That did not work. Try again.',
+  cinemaTicket: 'Ticket',
+  cinemaDrawing: 'Drawing a ticket...',
+  cinemaLoosen: 'Loosen filters',
+  collectionsBack: 'To collections',
+  bookmarksRemoveItem: 'Remove from folder',
+  bookmarksRemoveHint: 'Choose a title and press OK. Back cancels.',
+  bookmarksRemoveConfirm: 'Remove this title from the folder?',
+  bookmarksEmptyFolder: 'This folder is empty',
+  bookmarksBack: 'To folders',
+  bookmarksNameHint: 'OK opens the keyboard',
+  bookmarksCreate: 'Create',
+  logoutConfirm: 'Sign out?',
+  logoutConfirmText: 'To sign in again you will need a new code and a phone or computer.',
+  authScan: 'Or scan with a phone camera',
+  authExpired: 'The code has expired',
+  authFailed: 'Could not sign in',
+  authNewCode: 'Get a new code',
 }
 
 const ru: Translations = {
@@ -667,6 +707,26 @@ const ru: Translations = {
   // area:catalog
 
   // area:sections
+  sectionsCancel: 'Отмена',
+  sectionsBackHint: 'Назад — открыть меню',
+  sectionsActionFailed: 'Не получилось. Попробуйте ещё раз.',
+  cinemaTicket: 'Билет',
+  cinemaDrawing: 'Выбираем билет...',
+  cinemaLoosen: 'Ослабить фильтры',
+  collectionsBack: 'К подборкам',
+  bookmarksRemoveItem: 'Убрать из папки',
+  bookmarksRemoveHint: 'Выберите, что убрать, и нажмите OK. Назад — отмена.',
+  bookmarksRemoveConfirm: 'Убрать это из папки?',
+  bookmarksEmptyFolder: 'В этой папке пока пусто',
+  bookmarksBack: 'К папкам',
+  bookmarksNameHint: 'OK — открыть клавиатуру',
+  bookmarksCreate: 'Создать',
+  logoutConfirm: 'Выйти из аккаунта?',
+  logoutConfirmText: 'Чтобы войти снова, понадобятся новый код и телефон или компьютер.',
+  authScan: 'Или наведите камеру телефона',
+  authExpired: 'Срок действия кода истёк',
+  authFailed: 'Не удалось войти',
+  authNewCode: 'Получить новый код',
 }
 
 const de: Translations = {
@@ -879,6 +939,26 @@ const de: Translations = {
   // area:catalog
 
   // area:sections
+  sectionsCancel: 'Abbrechen',
+  sectionsBackHint: 'Zurück öffnet das Menü',
+  sectionsActionFailed: 'Das hat nicht geklappt. Bitte erneut versuchen.',
+  cinemaTicket: 'Ticket',
+  cinemaDrawing: 'Ticket wird gezogen...',
+  cinemaLoosen: 'Filter lockern',
+  collectionsBack: 'Zu den Sammlungen',
+  bookmarksRemoveItem: 'Aus Ordner entfernen',
+  bookmarksRemoveHint: 'Titel wählen und OK drücken. Zurück bricht ab.',
+  bookmarksRemoveConfirm: 'Diesen Titel aus dem Ordner entfernen?',
+  bookmarksEmptyFolder: 'Dieser Ordner ist leer',
+  bookmarksBack: 'Zu den Ordnern',
+  bookmarksNameHint: 'OK öffnet die Tastatur',
+  bookmarksCreate: 'Erstellen',
+  logoutConfirm: 'Abmelden?',
+  logoutConfirmText: 'Für die erneute Anmeldung brauchen Sie einen neuen Code und ein Handy oder einen Computer.',
+  authScan: 'Oder mit der Handykamera scannen',
+  authExpired: 'Der Code ist abgelaufen',
+  authFailed: 'Anmeldung fehlgeschlagen',
+  authNewCode: 'Neuen Code anfordern',
 }
 
 const uk: Translations = {
@@ -1091,6 +1171,26 @@ const uk: Translations = {
   // area:catalog
 
   // area:sections
+  sectionsCancel: 'Скасувати',
+  sectionsBackHint: 'Назад — відкрити меню',
+  sectionsActionFailed: 'Не вийшло. Спробуйте ще раз.',
+  cinemaTicket: 'Квиток',
+  cinemaDrawing: 'Обираємо квиток...',
+  cinemaLoosen: 'Послабити фільтри',
+  collectionsBack: 'До добірок',
+  bookmarksRemoveItem: 'Прибрати з папки',
+  bookmarksRemoveHint: 'Оберіть, що прибрати, і натисніть OK. Назад — скасувати.',
+  bookmarksRemoveConfirm: 'Прибрати це з папки?',
+  bookmarksEmptyFolder: 'У цій папці поки порожньо',
+  bookmarksBack: 'До папок',
+  bookmarksNameHint: 'OK — відкрити клавіатуру',
+  bookmarksCreate: 'Створити',
+  logoutConfirm: 'Вийти з акаунта?',
+  logoutConfirmText: 'Щоб увійти знову, знадобляться новий код і телефон або комп’ютер.',
+  authScan: 'Або наведіть камеру телефона',
+  authExpired: 'Термін дії коду минув',
+  authFailed: 'Не вдалося увійти',
+  authNewCode: 'Отримати новий код',
 }
 
 export const translations: Record<Language, Translations> = { en, ru, uk, de }

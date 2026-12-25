@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/preact'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact'
 import { h } from 'preact'
 import { SettingsScreen } from '../../src/screens/SettingsScreen'
 import { I18nProvider } from '../../src/i18n/context'
@@ -131,6 +131,60 @@ describe('SettingsScreen', () => {
         const settingsScreen = document.querySelector('.settings-screen')
         expect(settingsScreen).toBeDefined()
       })
+    })
+  })
+
+  describe('remote control', () => {
+    const press = (keyCode: number) => fireEvent.keyDown(document, { keyCode })
+    const focused = () => Array.from(document.querySelectorAll('.focused')).map(node => node.textContent)
+    const [LEFT, RIGHT, DOWN, OK, BACK] = [37, 39, 40, 13, 461]
+
+    const show = () => renderWithI18n(<SettingsScreen onNavigateToMenu={mockNavigateToMenu} isActive={true} />)
+    const ready = () => waitFor(() => expect(focused()).toEqual(['4K SupportOn']))
+
+    it('opens the menu with Back and Left while loading', () => {
+      vi.mocked(kinopub.getDeviceInfo).mockImplementationOnce(() => new Promise(() => {}))
+      show()
+      expect(document.querySelector('.settings-item.focused')).not.toBeNull()
+      press(BACK)
+      press(LEFT)
+      expect(mockNavigateToMenu).toHaveBeenCalledTimes(2)
+      press(OK)
+      expect(kinopub.updateDeviceSettings).not.toHaveBeenCalled()
+    })
+
+    it('reloads the device settings with OK after a failure', async () => {
+      vi.mocked(kinopub.getDeviceInfo).mockRejectedValueOnce(new Error('down'))
+      show()
+      await waitFor(() => expect(focused()).toEqual(['Retry']))
+      expect(screen.getByText('Language')).toBeDefined()
+      press(OK)
+      await ready()
+    })
+
+    it('saves a toggle, and takes it back when the server refuses', async () => {
+      show()
+      await ready()
+      vi.mocked(kinopub.updateDeviceSettings).mockRejectedValueOnce(new Error('down'))
+      press(OK)
+      await waitFor(() => expect(focused()).toEqual(['4K SupportOff']))
+      expect(kinopub.updateDeviceSettings).toHaveBeenCalledWith(1, { support4k: 0 })
+      await ready()
+      expect(screen.getByRole('status').textContent).toContain('Try again')
+    })
+
+    it('closes an option list with Back before opening the menu', async () => {
+      show()
+      await ready()
+      press(RIGHT)
+      press(DOWN)
+      press(OK)
+      await waitFor(() => expect(document.querySelector('.ui-option.checked.focused')?.textContent).toBe('Native (webOS)'))
+      press(BACK)
+      await waitFor(() => expect(document.querySelector('.ui-option')).toBeNull())
+      expect(mockNavigateToMenu).not.toHaveBeenCalled()
+      press(BACK)
+      expect(mockNavigateToMenu).toHaveBeenCalledTimes(1)
     })
   })
 })

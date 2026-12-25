@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/preact'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact'
 import { h } from 'preact'
 import { AuthScreen } from '../../src/screens/AuthScreen'
 import { I18nProvider } from '../../src/i18n/context'
@@ -196,6 +196,41 @@ describe('AuthScreen', () => {
       renderWithI18n(<AuthScreen onAuthenticated={mockOnAuthenticated} />)
 
       expect(mockStartAuth).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('remote control', () => {
+    const show = (state: Partial<ReturnType<typeof useAuthModule.useAuth>>) => {
+      const startAuth = vi.fn()
+      vi.mocked(useAuthModule.useAuth).mockReturnValue({
+        isAuthenticated: false, isLoading: false, userCode: null, verificationUri: null, error: null, startAuth, logout: vi.fn(), ...state
+      })
+      renderWithI18n(<AuthScreen onAuthenticated={mockOnAuthenticated} />)
+      return startAuth
+    }
+
+    it('focuses the button after an error and restarts with OK', () => {
+      const startAuth = show({ error: 'Network error' })
+      expect(document.querySelector('.ui-button.focused')?.textContent).toBe('Get a new code')
+      fireEvent.keyDown(document, { keyCode: 13 })
+      expect(startAuth).toHaveBeenCalledTimes(1)
+    })
+
+    it('explains an expired code in words', () => {
+      show({ error: 'expired_token' })
+      expect(screen.getByText('The code has expired')).toBeDefined()
+      expect(screen.queryByText('expired_token')).toBeNull()
+    })
+
+    it('does not restart a valid code with OK, and Back leaves the app', () => {
+      const platformBack = vi.fn()
+      window.PalmSystem = { platformBack }
+      const startAuth = show({ userCode: 'ABCD' })
+      fireEvent.keyDown(document, { keyCode: 13 })
+      expect(startAuth).not.toHaveBeenCalled()
+      fireEvent.keyDown(document, { keyCode: 461 })
+      expect(platformBack).toHaveBeenCalledTimes(1)
+      delete window.PalmSystem
     })
   })
 })

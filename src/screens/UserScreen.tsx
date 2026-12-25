@@ -1,9 +1,12 @@
-import { useState, useEffect, useMemo } from 'preact/hooks'
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks'
 import { getUser, User } from '../api/kinopub'
-import { useKeyboardNavigation } from '../hooks'
-import { LoadingState } from '../components/LoadingSpinner'
+import { useKeyboardNavigation, KeyboardHandlers } from '../hooks'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { ScreenMessage } from '../components/ScreenMessage'
+import { forwardKeys } from '../hooks/forwardKeys'
 import { useI18n } from '../i18n'
 import { formatUnixDate } from '../utils/formatDate'
+import '../styles/sections.css'
 import '../styles/user.css'
 
 interface UserScreenProps {
@@ -14,100 +17,111 @@ interface UserScreenProps {
 
 export function UserScreen({ onNavigateToMenu, onLogout, isActive }: UserScreenProps) {
   const { t, language } = useI18n()
-  const [loading, setLoading] = useState(true)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [user, setUser] = useState<User | null>(null)
-  const [focusedIndex, setFocusedIndex] = useState(0)
+  const [confirming, setConfirming] = useState(false)
+  const dialogKeys = useRef<KeyboardHandlers>({})
+  const messageKeys = useRef<KeyboardHandlers>({})
 
-  useEffect(() => {
-    async function loadUser() {
-      try {
-        const userData = await getUser()
-        setUser(userData)
-      } catch (err) {
-        if (import.meta.env.DEV) console.error('Failed to load user:', err)
-      } finally {
-        setLoading(false)
-      }
+  const loadUser = useCallback(async () => {
+    setStatus('loading')
+    try {
+      setUser(await getUser())
+      setStatus('ready')
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('Failed to load user:', err)
+      setStatus('error')
     }
-    loadUser()
   }, [])
 
-  const handlers = useMemo(() => ({
+  useEffect(() => { void loadUser() }, [loadUser])
+
+  const askLogout = () => setConfirming(true)
+
+  useKeyboardNavigation(confirming || status !== 'ready' ? forwardKeys(confirming ? dialogKeys : messageKeys) : {
     onLeft: onNavigateToMenu,
-    onUp: () => setFocusedIndex(0),
-    onDown: () => setFocusedIndex(0),
-    onEnter: () => {
-      if (focusedIndex === 0) {
-        onLogout()
-      }
-    }
-  }), [focusedIndex, onNavigateToMenu, onLogout])
+    onBack: onNavigateToMenu,
+    onEnter: askLogout
+  }, isActive)
 
-  useKeyboardNavigation(handlers, isActive)
-
-  if (loading) {
-    return (
-      <div class="user-screen">
-        <h1 class="user-title">{t.profile}</h1>
-        <LoadingState />
-      </div>
-    )
-  }
+  const subscription = user?.subscription
 
   return (
-    <div class="user-screen">
-      <h1 class="user-title">{t.profile}</h1>
+    <div class="section-screen user-screen">
+      <div class="section-head">
+        <h1 class="ui-title">{t.profile}</h1>
+      </div>
 
-      <div class="user-card">
-        <div class="user-avatar">
-          {user?.avatar ? (
-            <img src={user.avatar} alt={user.username} class="user-avatar-image" />
-          ) : (
-            <div class="user-avatar-placeholder">
-              {user?.username?.charAt(0).toUpperCase() || '?'}
+      {status !== 'ready' && (
+        <ScreenMessage
+          key={status}
+          loading={status === 'loading'}
+          text={status === 'loading' ? t.loading : t.errorLoading}
+          hint={status === 'loading' ? t.sectionsBackHint : undefined}
+          actions={status === 'loading' ? [] : [
+            { label: t.retry, onSelect: () => { void loadUser() } },
+            { label: t.logout, onSelect: askLogout }
+          ]}
+          keys={messageKeys}
+          hasFocus={!confirming}
+          onBack={onNavigateToMenu}
+          onLeftEdge={onNavigateToMenu}
+        />
+      )}
+
+      {status === 'ready' && user && (
+        <>
+          <div class="user-card">
+            <div class="user-avatar">
+              {user.avatar ? (
+                <img src={user.avatar} alt="" class="user-avatar-image" />
+              ) : (
+                <div class="user-avatar-placeholder">{user.username.charAt(0).toUpperCase() || '?'}</div>
+              )}
             </div>
-          )}
-        </div>
-
-        <div class="user-info">
-          <h2 class="user-username">{user?.username || 'Unknown'}</h2>
-
-          <div class="user-subscription">
-            <div class="user-subscription-status">
-              <span class="user-subscription-label">{t.subscription}</span>
-              <span class={`user-subscription-badge ${user?.subscription?.active ? 'active' : 'inactive'}`}>
-                {user?.subscription?.active ? t.subscriptionActive : t.subscriptionInactive}
-              </span>
+            <div class="user-info">
+              <h2 class="user-username">{user.username || '—'}</h2>
+              <dl class="user-facts">
+                <div class="user-fact">
+                  <dt>{t.subscription}</dt>
+                  <dd class={`user-subscription-badge ${subscription?.active ? 'active' : 'inactive'}`}>
+                    {subscription?.active ? t.subscriptionActive : t.subscriptionInactive}
+                  </dd>
+                </div>
+                {subscription?.active && (
+                  <>
+                    <div class="user-fact">
+                      <dt>{t.expires}</dt>
+                      <dd>{formatUnixDate(subscription.endTime, language)}</dd>
+                    </div>
+                    <div class="user-fact">
+                      <dt>{t.daysLeft}</dt>
+                      <dd>{subscription.days}</dd>
+                    </div>
+                  </>
+                )}
+              </dl>
             </div>
-
-            {user?.subscription?.active && (
-              <>
-                <div class="user-subscription-row">
-                  <span class="user-subscription-label">{t.expires}</span>
-                  <span class="user-subscription-value">
-                    {formatUnixDate(user.subscription.endTime, language)}
-                  </span>
-                </div>
-                <div class="user-subscription-row">
-                  <span class="user-subscription-label">{t.daysLeft}</span>
-                  <span class="user-subscription-value">
-                    {user.subscription.days}
-                  </span>
-                </div>
-              </>
-            )}
           </div>
-        </div>
-      </div>
+          <div class="user-actions">
+            <button type="button" class="ui-button user-logout-button focused" onClick={askLogout}>
+              {t.logout}
+            </button>
+          </div>
+        </>
+      )}
 
-      <div class="user-actions">
-        <button
-          class={`user-logout-button ${focusedIndex === 0 ? 'focused' : ''}`}
-          onClick={onLogout}
+      {confirming && (
+        <ConfirmDialog
+          title={t.logoutConfirm}
+          confirmLabel={t.logout}
+          keys={dialogKeys}
+          onConfirm={onLogout}
+          onCancel={() => setConfirming(false)}
         >
-          {t.logout}
-        </button>
-      </div>
+          <p>{t.logoutConfirmText}</p>
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

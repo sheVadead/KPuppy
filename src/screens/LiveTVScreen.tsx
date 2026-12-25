@@ -1,9 +1,14 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'preact/hooks'
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks'
 import { getTVChannels, TVChannel } from '../api/kinopub'
-import { useKeyboardNavigation, useScrollToFocused, createGridNavigationHandlers } from '../hooks'
-import { LoadingState } from '../components/LoadingSpinner'
+import { useKeyboardNavigation, useScrollToFocused, createGridNavigationHandlers, KeyboardHandlers } from '../hooks'
+import { ScreenMessage } from '../components/ScreenMessage'
+import { forwardKeys } from '../hooks/forwardKeys'
 import { useI18n } from '../i18n'
+import { isPointerActive } from '../utils/pointerActivity'
+import '../styles/sections.css'
 import '../styles/livetv.css'
+
+const COLUMNS = 5
 
 interface LiveTVScreenProps {
   onNavigateToMenu: () => void
@@ -16,107 +21,110 @@ interface LiveTVScreenProps {
 export function LiveTVScreen({ onNavigateToMenu, onPlayChannel, isActive, initialFocusIndex = 0, onFocusChange }: LiveTVScreenProps) {
   const { t } = useI18n()
   const [channels, setChannels] = useState<TVChannel[]>([])
-  const [loading, setLoading] = useState(true)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [focusedIndex, setFocusedIndex] = useState(initialFocusIndex)
   // Pointer hover must not auto-scroll — near the edge it cascades endlessly.
   const [scrollWithFocus, setScrollWithFocus] = useState(true)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const messageKeys = useRef<KeyboardHandlers>({})
 
-  useEffect(() => {
-    async function loadChannels() {
-      setLoading(true)
-      try {
-        const data = await getTVChannels()
-        setChannels(data)
-      } catch (err) {
-        if (import.meta.env.DEV) console.error('Failed to load TV channels:', err)
-      } finally {
-        setLoading(false)
-      }
+  const loadChannels = useCallback(async () => {
+    setStatus('loading')
+    try {
+      const data = await getTVChannels()
+      setChannels(data)
+      setFocusedIndex(prev => Math.max(0, Math.min(prev, data.length - 1)))
+      setStatus('ready')
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('Failed to load TV channels:', err)
+      setStatus('error')
     }
-    loadChannels()
   }, [])
 
+  useEffect(() => { void loadChannels() }, [loadChannels])
+
+  const onFocusChangeRef = useRef(onFocusChange)
+  onFocusChangeRef.current = onFocusChange
   useEffect(() => {
-    onFocusChange?.(focusedIndex)
-  }, [focusedIndex])
+    if (status === 'ready') onFocusChangeRef.current?.(focusedIndex)
+  }, [status, focusedIndex])
 
-  const setFocusedIndexFromKeys = useCallback((index: number) => {
-    setScrollWithFocus(true)
-    setFocusedIndex(index)
-  }, [])
-
-  const handlePlayChannel = useCallback((channel: TVChannel, index: number) => {
-    if (!channel.url) return
-    setScrollWithFocus(false)
+  const playChannel = (index: number) => {
+    const channel = channels[index]
+    if (!channel?.url) return
     setFocusedIndex(index)
     onPlayChannel(channel.url, channel.title)
-  }, [onPlayChannel])
+  }
 
-  const handlers = useMemo(() => ({
+  const hasGrid = status === 'ready' && channels.length > 0
+  useKeyboardNavigation(!hasGrid ? forwardKeys(messageKeys) : {
     ...createGridNavigationHandlers({
       itemCount: channels.length,
-      itemsPerRow: 4,
+      itemsPerRow: COLUMNS,
       focusedIndex,
-      setFocusedIndex: setFocusedIndexFromKeys,
-      onSelect: (index) => {
-        const channel = channels[index]
-        if (channel) {
-          handlePlayChannel(channel, index)
-        }
+      setFocusedIndex: index => {
+        setScrollWithFocus(true)
+        setFocusedIndex(index)
       },
+      onSelect: playChannel,
       onLeftEdge: onNavigateToMenu
     }),
     onBack: onNavigateToMenu
-  }), [channels, focusedIndex, onNavigateToMenu, handlePlayChannel, setFocusedIndexFromKeys])
-
-  useKeyboardNavigation(handlers, isActive && !loading)
+  }, isActive)
 
   useScrollToFocused({
-    containerRef,
+    containerRef: scrollRef,
     focusedIndex,
     itemSelector: '[data-channel-index]',
     itemCount: channels.length,
-    enabled: isActive && !loading && scrollWithFocus
+    enabled: hasGrid && scrollWithFocus
   })
 
-  if (loading) {
-    return (
-      <div class="livetv-screen">
-        <h1 class="livetv-title">{t.menuLiveTV}</h1>
-        <LoadingState />
-      </div>
-    )
-  }
-
   return (
-    <div class="livetv-screen" ref={containerRef}>
-      <h1 class="livetv-title">{t.menuLiveTV}</h1>
-      <div class="livetv-grid">
-        {channels.map((channel, index) => (
-          <div
-            key={channel.id}
-            data-channel-index={index}
-            class={`livetv-card ${focusedIndex === index ? 'focused' : ''}`}
-            onMouseEnter={() => {
-              setScrollWithFocus(false)
-              setFocusedIndex(index)
-            }}
-            onClick={() => handlePlayChannel(channel, index)}
-          >
-            {channel.logo ? (
-              <img src={channel.logo} alt={channel.title} class="livetv-logo" />
-            ) : (
-              <div class="livetv-logo-placeholder">
-                <span>{channel.title.charAt(0)}</span>
-              </div>
-            )}
-            <span class="livetv-name">{channel.title}</span>
-          </div>
-        ))}
+    <div class="section-screen livetv-screen">
+      <div class="section-head">
+        <h1 class="ui-title">{t.menuLiveTV}</h1>
+        {hasGrid && <span class="ui-count">{channels.length}</span>}
       </div>
-      {channels.length === 0 && (
-        <div class="livetv-empty">{t.errorNoItems}</div>
+      {!hasGrid && (
+        <ScreenMessage
+          key={status}
+          loading={status === 'loading'}
+          text={status === 'loading' ? t.loading : status === 'error' ? t.errorLoading : t.errorNoItems}
+          hint={status === 'loading' ? t.sectionsBackHint : undefined}
+          actions={status === 'loading' ? [] : [{ label: t.retry, onSelect: () => { void loadChannels() } }]}
+          keys={messageKeys}
+          onBack={onNavigateToMenu}
+          onLeftEdge={onNavigateToMenu}
+        />
+      )}
+      {hasGrid && (
+        <div class="section-scroll" ref={scrollRef}>
+          <div class="livetv-grid">
+            {channels.map((channel, index) => (
+              <div
+                key={channel.id}
+                data-channel-index={index}
+                class={`livetv-card ${focusedIndex === index ? 'focused' : ''}`}
+                onMouseEnter={() => {
+                  if (!isPointerActive()) return
+                  setScrollWithFocus(false)
+                  setFocusedIndex(index)
+                }}
+                onClick={() => playChannel(index)}
+              >
+                {channel.logo ? (
+                  <div class="livetv-tile">
+                    <img src={channel.logo} alt="" class="livetv-logo" />
+                  </div>
+                ) : (
+                  <div class="livetv-tile livetv-logo-placeholder">{channel.title.charAt(0)}</div>
+                )}
+                <div class="livetv-name">{channel.title}</div>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   )

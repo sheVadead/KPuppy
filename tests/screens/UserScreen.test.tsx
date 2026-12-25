@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/preact'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/preact'
 import { h } from 'preact'
 import { UserScreen } from '../../src/screens/UserScreen'
 import { I18nProvider } from '../../src/i18n/context'
@@ -190,6 +190,49 @@ describe('UserScreen', () => {
         const screen = document.querySelector('.user-screen')
         expect(screen).toBeDefined()
       })
+    })
+  })
+
+  describe('remote control', () => {
+    const press = (keyCode: number) => fireEvent.keyDown(document, { keyCode })
+    const focused = () => Array.from(document.querySelectorAll('.focused')).map(node => node.textContent)
+    const [LEFT, RIGHT, OK, BACK] = [37, 39, 13, 461]
+
+    it('does not log out while loading, but Back and Left work', () => {
+      vi.mocked(kinopub.getUser).mockImplementation(() => new Promise(() => {}))
+      renderWithI18n(<UserScreen {...mockProps} />)
+      press(OK)
+      press(BACK)
+      press(LEFT)
+      expect(mockProps.onNavigateToMenu).toHaveBeenCalledTimes(2)
+      expect(document.querySelector('.ui-dialog')).toBeNull()
+      expect(mockProps.onLogout).not.toHaveBeenCalled()
+    })
+
+    it('asks before logging out, with Cancel focused', async () => {
+      renderWithI18n(<UserScreen {...mockProps} />)
+      await waitFor(() => expect(focused()).toEqual(['Logout']))
+      press(OK)
+      await waitFor(() => expect(document.querySelector('.ui-dialog .ui-button.focused')?.textContent).toBe('Cancel'))
+      press(OK)
+      await waitFor(() => expect(document.querySelector('.ui-dialog')).toBeNull())
+      expect(mockProps.onLogout).not.toHaveBeenCalled()
+      press(OK)
+      await waitFor(() => expect(document.querySelector('.ui-dialog')).not.toBeNull())
+      press(RIGHT)
+      press(OK)
+      expect(mockProps.onLogout).toHaveBeenCalledTimes(1)
+    })
+
+    it('offers Retry and logout after a failure', async () => {
+      vi.mocked(kinopub.getUser).mockRejectedValueOnce(new Error('down'))
+      renderWithI18n(<UserScreen {...mockProps} />)
+      await waitFor(() => expect(focused()).toEqual(['Retry']))
+      press(RIGHT)
+      await waitFor(() => expect(focused()).toEqual(['Logout']))
+      press(LEFT)
+      press(OK)
+      await waitFor(() => expect(screen.getByText('testuser')).toBeDefined())
     })
   })
 })
