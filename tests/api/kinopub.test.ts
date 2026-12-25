@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { getLocalPlaybackProgress } from '../../src/storage'
 import {
+  invalidatePlaybackLists,
   requestDeviceCode,
   pollForToken,
   refreshAccessToken,
@@ -1148,6 +1149,92 @@ describe('kinopub API', () => {
       expect(result[0].year).toBe(2023)
       expect(result[1].imdbRating).toBe(8.2)
       expect(result[1].quality).toBe(2160)
+    })
+
+    /** Answers by URL; returns the item-detail ids requested and the peak number in flight. */
+    function serveWatching(items: object[], details: Record<number, object>) {
+      const stats = { ids: [] as number[], inFlight: 0, peak: 0 }
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname } = new URL(url)
+        const json = (body: object) => ({ ok: true, status: 200, json: async () => body })
+        if (pathname === '/v1/watching/movies') return json({ items })
+        if (pathname === '/v1/watching/serials') return json({ items: [] })
+        const id = Number(pathname.split('/').pop())
+        stats.ids.push(id)
+        stats.inFlight += 1
+        stats.peak = Math.max(stats.peak, stats.inFlight)
+        await new Promise(resolve => setTimeout(resolve, 1))
+        stats.inFlight -= 1
+        return json({ item: { id, ...details[id] } })
+      })
+      return stats
+    }
+
+    it('adds resume info with one bounded request per item, rated items included', async () => {
+      const items = [1, 2, 3, 4, 5].map(id => ({
+        id, title: `T${id}`, type: 'movie', year: 2023, posters: {}, imdb_rating: 7, quality: 1080
+      }))
+      const stats = serveWatching(items, {
+        1: { videos: [{ number: 1, duration: 6000, watching: { status: 0, time: 1500 } }] },
+        2: {
+          seasons: [{
+            number: 1,
+            episodes: [
+              { id: 1, number: 1, duration: 3000, watched: 1 },
+              { id: 2, number: 2, duration: 3000, watching: { status: 0, time: 300 } }
+            ]
+          }]
+        }
+      })
+      localStorage.setItem('kpuppy_playback_progress', JSON.stringify({ '2:1:2': { time: 1500, updatedAt: 1 } }))
+
+      const result = await getWatching({ concurrency: 3 })
+
+      expect(result[0].resume).toEqual({ progress: 0.25, minutesLeft: 75 })
+      expect(result[1].resume).toEqual({ season: 1, episode: 2, progress: 0.5, minutesLeft: 25 })
+      expect(result[2].resume).toBeUndefined()
+      expect(result.map(item => item.id)).toEqual([1, 2, 3, 4, 5])
+      expect(stats.ids.slice().sort()).toEqual([1, 2, 3, 4, 5])
+      expect(stats.peak).toBe(3)
+
+      await getWatching({ concurrency: 3 })
+      expect(stats.ids.length).toBe(5)
+    })
+
+    it('offers the next episode once playback reached the end of one', async () => {
+      serveWatching([{ id: 2, title: 'S', type: 'serial', posters: {} }], {
+        2: {
+          seasons: [{
+            number: 1,
+            episodes: [{ id: 1, number: 1, duration: 3000 }, { id: 2, number: 2, duration: 3000 }]
+          }]
+        }
+      })
+      await getItem(2)
+      await markTime({ id: 2, season: 1, video: 1, time: 1000 })
+      invalidatePlaybackLists()
+      expect((await getWatching())[0].resume?.episode).toBe(1)
+      await markTime({ id: 2, season: 1, video: 1, time: 2980 })
+      invalidatePlaybackLists()
+      expect((await getWatching())[0].resume).toMatchObject({ season: 1, episode: 2, progress: 0 })
+    })
+
+    it('fails when both lists fail, and does not keep half a list', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) })
+      await expect(getWatching({ enrich: false })).rejects.toThrow(ApiError)
+
+      let serialsOk = false
+      mockFetch.mockImplementation(async (url: string) => {
+        const serials = url.includes('/serials')
+        return {
+          ok: !serials || serialsOk,
+          status: 200,
+          json: async () => ({ items: [{ id: serials ? 2 : 1, title: 'T', type: 'movie', posters: {} }] })
+        }
+      })
+      expect(await getWatching({ enrich: false })).toHaveLength(1)
+      serialsOk = true
+      expect(await getWatching({ enrich: false })).toHaveLength(2)
     })
 
     it('returns the base watching list without waiting for item metadata', async () => {

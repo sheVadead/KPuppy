@@ -1,4 +1,5 @@
-import { getTokens, saveTokens, saveLocalPlaybackProgress, Tokens } from '../storage'
+import { getTokens, saveTokens, saveLocalPlaybackProgress, getLocalPlaybackProgress, Tokens } from '../storage'
+import { getResumeInfo, ResumeInfo } from '../utils/resume'
 import { getCached, setCache, createCacheKey, invalidateCache, cachedFetch, withInflight } from './cache'
 
 const BASE_URL = 'https://api.service-kp.com'
@@ -55,6 +56,8 @@ export interface MovieItem {
   views: number
   /** Numeric part of the IMDb id, when Kinopub sends one. */
   imdbId?: number
+  /** Only on "Continue watching" items, once their details have been read. */
+  resume?: ResumeInfo
 }
 
 export interface Person {
@@ -518,7 +521,7 @@ export interface WatchingResponse {
   items: WatchingItem[]
 }
 
-type ItemCardMeta = Pick<MovieItem, 'imdbRating' | 'kinopoiskRating' | 'ratingPercentage' | 'quality' | 'year'>
+type ItemCardMeta = Pick<MovieItem, 'imdbRating' | 'kinopoiskRating' | 'ratingPercentage' | 'quality' | 'year' | 'resume'>
 
 function itemDetailsToMeta(item: Pick<MovieItem, 'imdbRating' | 'kinopoiskRating' | 'ratingPercentage' | 'quality' | 'year'>): ItemCardMeta {
   return {
@@ -549,30 +552,34 @@ export async function fetchItemCardMeta(id: number): Promise<ItemCardMeta | null
   }
 }
 
-export async function enrichMovieItemsMeta(items: MovieItem[], concurrency = 3): Promise<MovieItem[]> {
-  const missing = items.filter(item =>
-    item.quality <= 0 || item.year <= 0 || (item.imdbRating <= 0 && item.kinopoiskRating <= 0 && item.ratingPercentage <= 0)
-  )
-  if (missing.length === 0) return items
+function lacksCardMeta(item: MovieItem): boolean {
+  return item.quality <= 0 || item.year <= 0
+    || (item.imdbRating <= 0 && item.kinopoiskRating <= 0 && item.ratingPercentage <= 0)
+}
 
-  const metas: Array<ItemCardMeta | null> = new Array(missing.length)
-  const workerCount = Math.min(missing.length, Math.max(1, Math.floor(concurrency)))
+/** Runs `fetchOne` for every item, at most `concurrency` at a time, and merges what arrived. */
+async function enrichItems(
+  items: MovieItem[],
+  wanted: MovieItem[],
+  concurrency: number,
+  fetchOne: (id: number) => Promise<ItemCardMeta | null>
+): Promise<MovieItem[]> {
+  if (wanted.length === 0) return items
+
+  const byId = new Map<number, ItemCardMeta>()
+  const workerCount = Math.min(wanted.length, Math.max(1, Math.floor(concurrency)))
   let nextIndex = 0
 
   async function worker(): Promise<void> {
-    while (nextIndex < missing.length) {
-      const index = nextIndex
+    while (nextIndex < wanted.length) {
+      const { id } = wanted[nextIndex]
       nextIndex += 1
-      metas[index] = await fetchItemCardMeta(missing[index].id)
+      const meta = await fetchOne(id)
+      if (meta) byId.set(id, meta)
     }
   }
 
   await Promise.all(Array.from({ length: workerCount }, () => worker()))
-  const byId = new Map<number, ItemCardMeta>()
-  missing.forEach((item, index) => {
-    const meta = metas[index]
-    if (meta) byId.set(item.id, meta)
-  })
   if (byId.size === 0) return items
 
   return items.map(item => {
@@ -584,13 +591,28 @@ export async function enrichMovieItemsMeta(items: MovieItem[], concurrency = 3):
       kinopoiskRating: item.kinopoiskRating > 0 ? item.kinopoiskRating : meta.kinopoiskRating,
       ratingPercentage: item.ratingPercentage > 0 ? item.ratingPercentage : meta.ratingPercentage,
       quality: item.quality > 0 ? item.quality : meta.quality,
-      year: item.year > 0 ? item.year : meta.year
+      year: item.year > 0 ? item.year : meta.year,
+      ...(meta.resume ? { resume: meta.resume } : {})
     }
   })
 }
 
+export async function enrichMovieItemsMeta(items: MovieItem[], concurrency = 3): Promise<MovieItem[]> {
+  return enrichItems(items, items.filter(lacksCardMeta), concurrency, fetchItemCardMeta)
+}
+
+/** Same details request as the card metadata, but also keeps where to resume. */
+async function fetchResumeMeta(id: number): Promise<ItemCardMeta | null> {
+  try {
+    const item = await getItem(id)
+    return { ...itemDetailsToMeta(item), resume: getResumeInfo(item, getLocalPlaybackProgress) }
+  } catch {
+    return null
+  }
+}
+
 export interface GetWatchingOptions {
-  /** Return the two watching lists immediately; fill ratings/quality later. */
+  /** Return the two watching lists immediately; fill ratings/quality/resume later. */
   enrich?: boolean
   /** Maximum parallel item-detail requests used for missing card metadata. */
   concurrency?: number
@@ -610,11 +632,15 @@ export async function getWatching(options: GetWatchingOptions = {}): Promise<Mov
         authFetch(`${BASE_URL}/v1/watching/serials?subscribed=1`)
       ])
 
+      if (!moviesRes.ok && !serialsRes.ok) {
+        throw new ApiError('Failed to fetch watching', moviesRes.status)
+      }
       const moviesData = moviesRes.ok ? await moviesRes.json() : { items: [] }
       const serialsData = serialsRes.ok ? await serialsRes.json() : { items: [] }
       const allItems = [...(moviesData.items || []), ...(serialsData.items || [])]
       const result = allItems.map(mapToMovieItem)
-      writeCache(baseKey, result)
+      // Half a list is shown, but not kept for the next visit.
+      if (moviesRes.ok && serialsRes.ok) writeCache(baseKey, result)
       return result
     })
   }
@@ -622,8 +648,9 @@ export async function getWatching(options: GetWatchingOptions = {}): Promise<Mov
   if (options.enrich === false || baseItems.length === 0) return baseItems
 
   return withInflight(enrichedKey, async writeCache => {
-    const result = await enrichMovieItemsMeta(baseItems!, options.concurrency)
-    writeCache(enrichedKey, result)
+    // Every item is read, also one with ratings: resume info comes only from its details.
+    const result = await enrichItems(baseItems!, baseItems!, options.concurrency ?? 3, fetchResumeMeta)
+    if (getCached(baseKey)) writeCache(enrichedKey, result)
     return result
   })
 }
@@ -1093,7 +1120,12 @@ function patchCachedPlaybackProgress(params: MarkTimeParams): void {
   const item = getCached<ItemDetails>(cacheKey)
   if (!item) return
 
-  const progress: WatchingProgress = { time: params.time, status: 0 }
+  // Near the end counts as watched, as in getResumeTime: "Continue" must offer
+  // the next episode, not the last seconds of this one.
+  const progressAt = (duration?: number): WatchingProgress => ({
+    time: params.time,
+    status: duration && duration > 0 && params.time >= duration - 30 ? 1 : 0
+  })
   let updated: ItemDetails = item
 
   if (params.season !== undefined && item.seasons) {
@@ -1106,7 +1138,7 @@ function patchCachedPlaybackProgress(params: MarkTimeParams): void {
             episodes: season.episodes.map(episode => (
               params.video !== undefined && episode.number !== params.video
                 ? episode
-                : { ...episode, watching: { ...episode.watching, ...progress } }
+                : { ...episode, watching: { ...episode.watching, ...progressAt(episode.duration) } }
             ))
           })
     }
@@ -1119,7 +1151,7 @@ function patchCachedPlaybackProgress(params: MarkTimeParams): void {
       ...item,
       videos: item.videos.map((video, index) => (
         index === targetIndex
-          ? { ...video, watching: { ...video.watching, ...progress } }
+          ? { ...video, watching: { ...video.watching, ...progressAt(video.duration) } }
           : video
       ))
     }
