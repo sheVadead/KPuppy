@@ -25,6 +25,8 @@ interface MovieCardProps {
   onHover?: () => void
   episodeInfo?: EpisodeInfo
   badge?: string
+  /** Watched share 0..1; draws the bar at the bottom of the poster. */
+  progress?: number
   /**
    * When false the poster request is not started yet (the poster box keeps its
    * size). Used by rows to load only posters near the viewport.
@@ -37,6 +39,7 @@ interface MovieCardViewProps {
   focused: boolean
   episodeInfo?: EpisodeInfo
   badge?: string
+  progress?: number
   loadImage: boolean
   /** Latest props of the wrapper; read at event time so closures never go stale. */
   latest: { current: MovieCardProps }
@@ -67,7 +70,7 @@ function formatRating(value: number): string {
   return n > 0 ? n.toFixed(1) : '—'
 }
 
-function MovieCardView({ movie, focused, episodeInfo, badge, loadImage, latest }: MovieCardViewProps) {
+function MovieCardView({ movie, focused, episodeInfo, badge, progress, loadImage, latest }: MovieCardViewProps) {
   const onHover = () => {
     // Ignore the cursor being re-targeted by a keyboard-driven scroll.
     if (isPointerActive()) latest.current.onHover?.()
@@ -97,6 +100,14 @@ function MovieCardView({ movie, focused, episodeInfo, badge, loadImage, latest }
           {movie.year > 0 && <div class="movie-card-year-badge">{movie.year}</div>}
           {episodeBadge && <div class="movie-card-badge">{episodeBadge}</div>}
         </div>
+        {progress !== undefined && progress > 0 && (
+          <div class="movie-card-progress">
+            <div class="movie-card-progress-fill" style={{ width: `${Math.min(100, Math.round(progress * 100))}%` }} />
+          </div>
+        )}
+      </div>
+      <div class="movie-card-info">
+        <h3 class="movie-card-title">{title}</h3>
         {showRatings && (
           <div class="movie-card-ratings">
             <div class="movie-card-rating">
@@ -114,9 +125,6 @@ function MovieCardView({ movie, focused, episodeInfo, badge, loadImage, latest }
           </div>
         )}
       </div>
-      <div class="movie-card-info">
-        <h3 class="movie-card-title">{title}</h3>
-      </div>
     </div>
   )
 }
@@ -126,6 +134,7 @@ const MemoMovieCardView = memo(MovieCardView, (prev, next) =>
   prev.focused === next.focused &&
   prev.episodeInfo === next.episodeInfo &&
   prev.badge === next.badge &&
+  prev.progress === next.progress &&
   prev.loadImage === next.loadImage
 )
 
@@ -142,6 +151,7 @@ export function MovieCard(props: MovieCardProps) {
       focused={props.focused}
       episodeInfo={props.episodeInfo}
       badge={props.badge}
+      progress={props.progress}
       loadImage={props.loadImage !== false}
       latest={latest}
     />

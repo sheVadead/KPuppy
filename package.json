@@ -19,6 +19,8 @@
     "Chrome 53"
   ],
   "dependencies": {
+    "@fontsource/golos-text": "^5.3.1",
+    "@fontsource/sofia-sans-extra-condensed": "^5.3.1",
     "hls.js": "^1.5.20",
     "preact": "^10.25.4"
   },

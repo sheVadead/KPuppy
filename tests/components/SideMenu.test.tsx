@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/preact'
 import { h } from 'preact'
-import { SideMenu, getMenuIdByIndex, getMenuIndexById, ALL_MENU_ITEMS_COUNT, MENU_ITEMS_COUNT } from '../../src/components/SideMenu'
+import { SideMenu, getMenuIdByIndex, getMenuIndexById, ALL_MENU_ITEMS_COUNT, moveMenuFocus } from '../../src/components/SideMenu'
 import { I18nProvider } from '../../src/i18n/context'
 
 function renderWithI18n(component: preact.ComponentChild) {
@@ -187,23 +187,19 @@ describe('getMenuIdByIndex', () => {
     expect(getMenuIdByIndex(2)).toBe('search')
   })
 
-  it('returns history, then catalog types', () => {
-    expect(getMenuIdByIndex(3)).toBe('history')
-    expect(getMenuIdByIndex(4)).toBe('movies')
-    expect(getMenuIdByIndex(5)).toBe('series')
+  it('keeps the main sections in the first column', () => {
+    expect([3, 4, 5, 6].map(getMenuIdByIndex)).toEqual(['movies', 'series', 'livetv', 'collections'])
   })
 
-  it('puts collections before bookmarks after livetv', () => {
-    expect(getMenuIdByIndex(10)).toBe('livetv')
-    expect(getMenuIdByIndex(11)).toBe('collections')
-    expect(getMenuIdByIndex(12)).toBe('bookmarks')
-    expect(getMenuIdByIndex(13)).toBe('watching')
+  it('puts personal lists, other catalogues and settings in the second column', () => {
+    expect([7, 8, 9].map(getMenuIdByIndex)).toEqual(['watching', 'bookmarks', 'history'])
+    expect([10, 11, 12, 13].map(getMenuIdByIndex)).toEqual(['docs', 'tvshows', 'concerts', '3d'])
     expect(getMenuIdByIndex(14)).toBe('settings')
   })
 
   it('maps menu ids back to indices', () => {
     expect(getMenuIndexById('home')).toBe(0)
-    expect(getMenuIndexById('livetv')).toBe(10)
+    expect(getMenuIndexById('livetv')).toBe(5)
     expect(getMenuIndexById('user')).toBe(ALL_MENU_ITEMS_COUNT - 1)
     expect(getMenuIndexById('missing')).toBe(0)
   })
@@ -222,11 +218,38 @@ describe('getMenuIdByIndex', () => {
 })
 
 describe('menu constants', () => {
-  it('MENU_ITEMS_COUNT does not include user', () => {
-    expect(MENU_ITEMS_COUNT).toBe(15)
-  })
-
   it('ALL_MENU_ITEMS_COUNT includes user', () => {
     expect(ALL_MENU_ITEMS_COUNT).toBe(16)
+  })
+})
+
+describe('moveMenuFocus', () => {
+  const at = (id: string) => getMenuIndexById(id)
+
+  it('wraps inside a column', () => {
+    expect(moveMenuFocus(at('home'), 'up')).toBe(at('collections'))
+    expect(moveMenuFocus(at('collections'), 'down')).toBe(at('home'))
+    expect(moveMenuFocus(at('watching'), 'up')).toBe(at('user'))
+  })
+
+  it('moves between columns on the same row, then to the content', () => {
+    expect(moveMenuFocus(at('mycinema'), 'right')).toBe(at('bookmarks'))
+    expect(moveMenuFocus(at('bookmarks'), 'left')).toBe(at('mycinema'))
+    expect(moveMenuFocus(at('user'), 'left')).toBe(at('collections'))
+    expect(moveMenuFocus(at('user'), 'right')).toBeNull()
+    expect(moveMenuFocus(at('home'), 'left')).toBe(at('home'))
+  })
+
+  it('reaches every section', () => {
+    const seen = new Set<number>([0])
+    const queue = [0]
+    while (queue.length) {
+      const index = queue.pop()!
+      for (const direction of ['up', 'down', 'left', 'right'] as const) {
+        const next = moveMenuFocus(index, direction)
+        if (next !== null && !seen.has(next)) { seen.add(next); queue.push(next) }
+      }
+    }
+    expect(seen.size).toBe(ALL_MENU_ITEMS_COUNT)
   })
 })

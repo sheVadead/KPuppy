@@ -18,14 +18,14 @@ export function ScreenManager({
   children
 }: ScreenManagerProps) {
   return (
-    <div style={{ display: 'flex', height: '100%' }}>
+    <div class="app-shell">
       <SideMenu
         selectedId={selectedMenuId}
         focusedIndex={isMenuFocused ? menuFocusIndex : null}
         onSelect={onMenuSelect}
       />
       <ErrorBoundary>
-        <div class={`app-with-menu ${isMenuFocused ? 'menu-expanded' : ''}`}>
+        <div class={`app-with-menu`}>
           {children}
         </div>
       </ErrorBoundary>

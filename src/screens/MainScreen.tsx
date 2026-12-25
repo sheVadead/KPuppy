@@ -11,6 +11,8 @@ import '../styles/main.css'
 interface MainScreenProps {
   onBack: () => void
   onSelectItem: (itemId: number, preview?: MovieItem) => void
+  /** OK on a "Continue watching" card: play right away. */
+  onContinue?: (itemId: number, preview?: MovieItem) => void
   onNavigateToMenu: () => void
   isActive: boolean
   initialFocusRow?: number

@@ -16,7 +16,7 @@ import { NewEpisodesScreen } from './screens/NewEpisodesScreen'
 import { PlayerScreen } from './screens/PlayerScreen'
 import { RemoteDebugOverlay } from './components/RemoteDebugOverlay'
 import { LoadingState } from './components/LoadingSpinner'
-import { ALL_MENU_ITEMS_COUNT, getMenuIdByIndex, getMenuIndexById } from './components/SideMenu'
+import { getMenuIdByIndex, getMenuIndexById, moveMenuFocus, MenuDirection } from './components/SideMenu'
 import { KEY_CODES } from './hooks'
 import { ScreenManager } from './components/ScreenManager'
 import { isAuthenticated, clearTokens, getTokens, getLocalSettings, saveReturnTo, getReturnTo, clearReturnTo, getContentTypesCache, saveContentTypesCache, getSavedAudioPreference, findAudioIndex, getLocalPlaybackProgress, ReturnToState } from './storage'
@@ -26,7 +26,7 @@ import { saveTokens } from './storage'
 import { launchNativePlayer, getStreamUrl, withHlsAudioIndex, getAvailableQualities } from './webos/player'
 import { platformBack } from './webos/service'
 import { mergeResumeTime } from './utils/watching'
-import { buildSeasonsSummary, getEpisodeNeighbors, type EpisodeNavigationTarget, type SeasonSummary } from './utils/episodes'
+import { buildSeasonsSummary, getContinueAction, getEpisodeNeighbors, type EpisodeNavigationTarget, type SeasonSummary } from './utils/episodes'
 import { buildVideosSummary, findVideoByNumber } from './utils/videoVersions'
 import { useI18n } from './i18n'
 import { Translations } from './i18n/translations'
@@ -91,6 +91,8 @@ interface AppState {
   returnToSeriesId: number | null
   player: PlayerState | null
   playerPreparing: boolean
+  /** Short message at the bottom of the screen; hides itself. */
+  notice: string | null
   searchState: SearchScreenState | null
   /**
    * Bumped only when search is opened/replaced from outside typing
@@ -176,6 +178,7 @@ export function App() {
       returnToSeriesId: null,
       player: null,
       playerPreparing: false,
+      notice: null,
       searchState: null,
       searchInstance: 0,
       categoryInstance: 0,
@@ -198,6 +201,14 @@ export function App() {
   /** Last focus position per screen; see handleFocusChange. */
   const screenFocusRef = useRef(state.screenFocus)
   const playRequestRef = useRef<symbol | null>(null)
+  const translationsRef = useRef(t)
+  translationsRef.current = t
+
+  useEffect(() => {
+    if (!state.notice) return
+    const timer = window.setTimeout(() => setState(prev => ({ ...prev, notice: null })), 5000)
+    return () => window.clearTimeout(timer)
+  }, [state.notice])
 
   useEffect(() => {
     async function checkAndRefreshToken() {
@@ -589,7 +600,8 @@ export function App() {
         streamingType,
         localSettings.playerType === 'builtin' ? { preferClassicHls: true } : undefined
       )
-      if (!streamUrl || playRequestRef.current !== request) return
+      if (playRequestRef.current !== request) return
+      if (!streamUrl) throw new Error('No playable stream')
 
       const savedAudio = getSavedAudioPreference(itemId)
       const initialAudioIndex = findAudioIndex(audios, savedAudio)
@@ -641,7 +653,11 @@ export function App() {
           lastPlayPosition: startTime > 0 ? startTime : -1
         })
       }
-    } catch {
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('Playback failed:', err)
+      if (playRequestRef.current === request) {
+        setState(prev => ({ ...prev, notice: translationsRef.current.playbackFailed }))
+      }
     } finally {
       if (playRequestRef.current === request) {
         playRequestRef.current = null
@@ -649,6 +665,33 @@ export function App() {
       }
     }
   }, [])
+
+  /** "Continue watching" plays on OK: resolves the episode, then resumes. */
+  const handleContinue = useCallback(async (itemId: number, preview?: MovieItem) => {
+    if (playRequestRef.current) return
+    const request = Symbol()
+    playRequestRef.current = request
+    setState(prev => ({ ...prev, playerPreparing: true }))
+    let target: { season?: number; episode?: number } | null = null
+    try {
+      const item = await getItem(itemId)
+      const action = item.seasons?.length ? getContinueAction(item.seasons) : null
+      if (!action) target = {}
+      else if (action.kind !== 'completed') target = { season: action.season, episode: action.episode }
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('Continue failed:', err)
+    }
+    // Back while preparing cancels.
+    if (playRequestRef.current !== request) return
+    playRequestRef.current = null
+    if (target) {
+      void handlePlay(itemId, target.season, target.episode)
+    } else {
+      // Everything watched, or details failed: the title page explains it.
+      setState(prev => ({ ...prev, playerPreparing: false }))
+      handleSelectItem(itemId, preview)
+    }
+  }, [handlePlay, handleSelectItem])
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -685,26 +728,28 @@ export function App() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (state.focusArea === 'menu') {
+        const move = (direction: MenuDirection) => {
+          setState(prev => {
+            const next = moveMenuFocus(prev.menuFocusIndex, direction)
+            return next === null ? { ...prev, focusArea: 'content' } : { ...prev, menuFocusIndex: next }
+          })
+          event.preventDefault()
+        }
         switch (event.keyCode) {
           case KEY_CODES.UP:
-            setState(prev => ({
-              ...prev,
-              menuFocusIndex: Math.max(0, prev.menuFocusIndex - 1)
-            }))
-            event.preventDefault()
+            move('up')
             break
 
           case KEY_CODES.DOWN:
-            setState(prev => ({
-              ...prev,
-              menuFocusIndex: Math.min(ALL_MENU_ITEMS_COUNT - 1, prev.menuFocusIndex + 1)
-            }))
-            event.preventDefault()
+            move('down')
+            break
+
+          case KEY_CODES.LEFT:
+            move('left')
             break
 
           case KEY_CODES.RIGHT:
-            setState(prev => ({ ...prev, focusArea: 'content' }))
-            event.preventDefault()
+            move('right')
             break
 
           case KEY_CODES.ENTER: {
@@ -751,27 +796,7 @@ export function App() {
 
   if (initializing) {
     return (
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        height: '100%',
-        background: '#141414'
-      }}>
-        <div style={{
-          width: '48px',
-          height: '48px',
-          border: '4px solid #333',
-          borderTopColor: '#e50914',
-          borderRadius: '50%',
-          animation: 'spin 1s linear infinite'
-        }} />
-        <style>{`
-          @keyframes spin {
-            to { transform: rotate(360deg); }
-          }
-        `}</style>
-      </div>
+      <LoadingState size="lg" className="loading-container-fullheight" />
     )
   }
 
@@ -838,6 +863,7 @@ export function App() {
           <MainScreen
             onBack={handleNavigateToMenu}
             onSelectItem={handleSelectItem}
+            onContinue={handleContinue}
             onNavigateToMenu={handleNavigateToMenu}
             isActive={baseActive}
             initialFocusRow={homeFocus.row}
@@ -1021,6 +1047,7 @@ export function App() {
           <LoadingState size="lg" message={t.loading} className="loading-container-fullheight" />
         </div>
       )}
+      {state.notice && <div class="ui-toast" role="alert">{state.notice}</div>}
       <RemoteDebugOverlay />
     </>
   )

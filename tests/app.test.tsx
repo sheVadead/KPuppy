@@ -258,7 +258,7 @@ describe('App Navigation', () => {
       })
     })
 
-    it('collapses menu when right arrow pressed', async () => {
+    it('leaves the menu through its second column with the right arrow', async () => {
       renderApp()
 
       await waitFor(() => {
@@ -272,6 +272,11 @@ describe('App Navigation', () => {
         expect(expandedMenu).toBeDefined()
       })
 
+      // First Right goes to the second column, the next one back to the screen.
+      fireEvent.keyDown(document, { keyCode: 39 })
+      await waitFor(() => {
+        expect(document.querySelector('.side-menu-secondary .side-menu-item.focused')).not.toBeNull()
+      })
       fireEvent.keyDown(document, { keyCode: 39 })
 
       await waitFor(() => {

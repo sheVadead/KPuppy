@@ -138,6 +138,8 @@ export interface Translations {
   authEnterCode: string
   authWaiting: string
 
+  playbackFailed: string
+
   // Errors
   errorLoading: string
   errorNoItems: string
@@ -232,6 +234,15 @@ export interface Translations {
   pinSideMenu: string
   freshMovies: string
   freshSeries: string
+  // area:home
+
+  // area:item
+
+  // area:player
+
+  // area:catalog
+
+  // area:sections
 }
 
 const en: Translations = {
@@ -352,6 +363,7 @@ const en: Translations = {
   authEnterCode: 'Enter the code:',
   authWaiting: 'Waiting for authorization...',
 
+  playbackFailed: 'Could not start playback. Try again or pick another quality.',
   errorLoading: 'Failed to load',
   errorNoItems: 'No items found',
   retry: 'Retry',
@@ -434,6 +446,15 @@ const en: Translations = {
   pinSideMenu: 'Keep side menu expanded',
   freshMovies: 'Fresh Movies',
   freshSeries: 'Fresh Series',
+  // area:home
+
+  // area:item
+
+  // area:player
+
+  // area:catalog
+
+  // area:sections
 }
 
 const ru: Translations = {
@@ -554,6 +575,7 @@ const ru: Translations = {
   authEnterCode: 'Введите код:',
   authWaiting: 'Ожидание авторизации...',
 
+  playbackFailed: 'Не удалось запустить видео. Попробуйте ещё раз или выберите другое качество.',
   errorLoading: 'Ошибка загрузки',
   errorNoItems: 'Ничего не найдено',
   retry: 'Повторить',
@@ -636,6 +658,15 @@ const ru: Translations = {
   pinSideMenu: 'Не скрывать боковую панель',
   freshMovies: 'Свежие фильмы',
   freshSeries: 'Свежие сериалы',
+  // area:home
+
+  // area:item
+
+  // area:player
+
+  // area:catalog
+
+  // area:sections
 }
 
 const de: Translations = {
@@ -756,6 +787,7 @@ const de: Translations = {
   authEnterCode: 'Code eingeben:',
   authWaiting: 'Warte auf Autorisierung...',
 
+  playbackFailed: 'Wiedergabe fehlgeschlagen. Versuche es erneut oder wähle eine andere Qualität.',
   errorLoading: 'Laden fehlgeschlagen',
   errorNoItems: 'Keine Einträge gefunden',
   retry: 'Erneut versuchen',
@@ -838,6 +870,15 @@ const de: Translations = {
   pinSideMenu: 'Seitenmenü ausgeklappt lassen',
   freshMovies: 'Frische Filme',
   freshSeries: 'Frische Serien',
+  // area:home
+
+  // area:item
+
+  // area:player
+
+  // area:catalog
+
+  // area:sections
 }
 
 const uk: Translations = {
@@ -958,6 +999,7 @@ const uk: Translations = {
   authEnterCode: 'Введіть код:',
   authWaiting: 'Очікування авторизації...',
 
+  playbackFailed: 'Не вдалося запустити відео. Спробуйте ще раз або виберіть іншу якість.',
   errorLoading: 'Помилка завантаження',
   errorNoItems: 'Нічого не знайдено',
   retry: 'Повторити',
@@ -1040,6 +1082,15 @@ const uk: Translations = {
   pinSideMenu: 'Не ховати бічну панель',
   freshMovies: 'Свіжі фільми',
   freshSeries: 'Свіжі серіали',
+  // area:home
+
+  // area:item
+
+  // area:player
+
+  // area:catalog
+
+  // area:sections
 }
 
 export const translations: Record<Language, Translations> = { en, ru, uk, de }

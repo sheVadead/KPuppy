@@ -45,6 +45,8 @@ export default defineConfig({
     target: 'chrome53',
     outDir: 'dist',
     minify: 'esbuild',
+    // Fonts and icons ship inside the bundle: file:// cannot be fetched on webOS.
+    assetsInlineLimit: 200000,
     rollupOptions: {
       output: {
         manualChunks: undefined,
