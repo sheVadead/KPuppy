@@ -5,7 +5,7 @@ import { ItemScreen } from './screens/ItemScreen'
 import { SearchScreen, SearchScreenState, DEFAULT_SEARCH_STATE } from './screens/SearchScreen'
 import { CategoryScreen, CategoryFilters, DEFAULT_CATEGORY_FILTERS } from './screens/CategoryScreen'
 import { BookmarksScreen } from './screens/BookmarksScreen'
-import { CollectionsScreen } from './screens/CollectionsScreen'
+import { CollectionsScreen, CollectionsState } from './screens/CollectionsScreen'
 import { MyCinemaScreen } from './screens/MyCinemaScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LiveTVScreen } from './screens/LiveTVScreen'
@@ -61,6 +61,12 @@ interface PlayerState {
   initialAudioIndex: number
 }
 
+interface BookmarksPosition {
+  folderId: number | null
+  folderIndex: number
+  itemIndex: number
+}
+
 interface ItemStackEntry {
   itemId: number
   itemPreview: MovieItem | null
@@ -107,11 +113,6 @@ interface AppState {
   navHistory: NavHistoryEntry[]
   categoryGenreId: number | null
   categoryFilters: CategoryFilters | null
-  bookmarksState: {
-    folderId: number | null
-    folderIndex: number
-    itemIndex: number
-  } | null
 }
 
 const ITEM_TYPE_TO_CATEGORY: Record<string, string> = {
@@ -184,8 +185,7 @@ export function App() {
       categoryInstance: 0,
       navHistory: [],
       categoryGenreId: null,
-      categoryFilters: null,
-      bookmarksState: null
+      categoryFilters: null
     }
 
     const savedReturnTo = getReturnTo()
@@ -200,6 +200,8 @@ export function App() {
   stateRef.current = state
   /** Last focus position per screen; see handleFocusChange. */
   const screenFocusRef = useRef(state.screenFocus)
+  /** Where the user is inside the open section; read when it remounts after the player. */
+  const sectionStateRef = useRef<{ bookmarks?: BookmarksPosition; collections?: CollectionsState }>({})
   const playRequestRef = useRef<symbol | null>(null)
   const translationsRef = useRef(t)
   translationsRef.current = t
@@ -325,6 +327,11 @@ export function App() {
   }, [])
 
   const handleMenuSelect = useCallback((menuId: string) => {
+    // A section opened from the menu starts at its beginning; Home and the
+    // channel list keep the place the user left.
+    const { home, livetv } = screenFocusRef.current
+    screenFocusRef.current = { ...(home && { home }), ...(livetv && { livetv }) }
+    if (menuId !== stateRef.current.selectedMenuId) sectionStateRef.current = {}
     setState(prev => ({
       ...prev,
       selectedMenuId: menuId,
@@ -337,7 +344,6 @@ export function App() {
       // Drop search/category filters when leaving that section via the menu.
       searchState: menuId === 'search' ? prev.searchState : null,
       navHistory: [],
-      bookmarksState: menuId === 'bookmarks' ? prev.bookmarksState : null,
       categoryGenreId: null,
       categoryFilters: null
     }))
@@ -375,12 +381,12 @@ export function App() {
     setState(prev => ({ ...prev, searchState }))
   }, [])
 
-  const handleBookmarksStateChange = useCallback((bookmarksState: {
-    folderId: number | null
-    folderIndex: number
-    itemIndex: number
-  }) => {
-    setState(prev => ({ ...prev, bookmarksState }))
+  const handleBookmarksStateChange = useCallback((bookmarks: BookmarksPosition) => {
+    sectionStateRef.current = { bookmarks }
+  }, [])
+
+  const handleCollectionsStateChange = useCallback((collections: CollectionsState) => {
+    sectionStateRef.current = { collections }
   }, [])
 
   const pushPersonSearch = useCallback((name: string, field: 'actor' | 'director') => {
@@ -910,9 +916,9 @@ export function App() {
             onSelectItem={handleSelectItem}
             onNavigateToMenu={handleNavigateToMenu}
             isActive={baseActive}
-            initialFolderId={state.bookmarksState?.folderId ?? null}
-            initialFolderIndex={state.bookmarksState?.folderIndex ?? 0}
-            initialItemIndex={state.bookmarksState?.itemIndex ?? 0}
+            initialFolderId={sectionStateRef.current.bookmarks?.folderId ?? null}
+            initialFolderIndex={sectionStateRef.current.bookmarks?.folderIndex ?? 0}
+            initialItemIndex={sectionStateRef.current.bookmarks?.itemIndex ?? 0}
             onStateChange={handleBookmarksStateChange}
           />
         )
@@ -931,6 +937,8 @@ export function App() {
             onSelectItem={handleSelectItem}
             onNavigateToMenu={handleNavigateToMenu}
             isActive={baseActive}
+            initialState={sectionStateRef.current.collections}
+            onStateChange={handleCollectionsStateChange}
           />
         )
       case 'history':
