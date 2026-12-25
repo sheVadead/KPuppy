@@ -1,10 +1,165 @@
-.seasons-screen {
+/* Episode card: the same lamp plate as movie cards. */
+.episode-card {
+  position: relative;
+  flex-shrink: 0;
+  width: 300px;
+  cursor: pointer;
+}
+
+.episode-card::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  bottom: -8px;
+  left: -8px;
+  border-radius: 9px;
+  background: var(--lamp);
+  opacity: 0;
+}
+
+.episode-card.focused {
+  z-index: 10;
+}
+
+.episode-card.focused::before {
+  opacity: 1;
+}
+
+.episode-thumbnail {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 169px;
+  border-radius: var(--radius-sm);
+  background: #1c2925;
+}
+
+.episode-thumbnail img {
+  display: block;
+  width: 100%;
   height: 100%;
-  background: #141414;
-  padding: 30px 24px;
+  object-fit: cover;
+}
+
+.episode-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.episode-placeholder-number {
+  font-family: var(--font-title);
+  font-size: 72px;
+  font-weight: 700;
+  color: var(--mute);
+}
+
+.episode-watched-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #0d1513;
+}
+
+.episode-watched-badge::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 14px;
+  width: 8px;
+  height: 15px;
+  border: solid var(--like);
+  border-width: 0 4px 4px 0;
+  transform: rotate(42deg);
+}
+
+.episode-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 7px;
+  background: #0d1513;
+}
+
+.episode-progress-fill {
+  height: 7px;
+  background: var(--red);
+}
+
+.episode-info {
+  position: relative;
+  padding: 8px 2px 0;
+}
+
+.episode-name {
+  display: flex;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 30px;
+}
+
+.episode-number {
+  flex: none;
+  margin-right: 7px;
+}
+
+.episode-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode-facts {
+  overflow: hidden;
+  height: 28px;
+  font-size: 20px;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mute);
+}
+
+.episode-card.focused .episode-name,
+.episode-card.focused .episode-facts {
+  color: var(--lamp-ink);
+}
+
+/* Colour-key mark */
+.remote-key-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 28px;
+  margin-right: 14px;
+  border-radius: 6px;
+  background: var(--remote-green);
+}
+
+.remote-key-dot {
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: #0d1513;
+}
+
+/* Separate seasons screen */
+.seasons-screen {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  height: 100%;
+  padding: 40px var(--edge-right) 0 var(--edge);
+  background: var(--room);
 }
 
 .seasons-header {
@@ -14,94 +169,53 @@
   margin-bottom: 24px;
 }
 
-.seasons-header > * + * {
-  margin-left: 24px;
-}
-
 .seasons-header-main {
-  min-width: 0;
   flex: 1 1 auto;
+  min-width: 0;
 }
 
 .seasons-title {
-  font-size: 32px;
+  font-family: var(--font-title);
+  font-size: 54px;
   font-weight: 700;
-  color: #ffffff;
-  margin: 0 0 8px 0;
+  line-height: 60px;
 }
 
 .seasons-subtitle {
   display: block;
-  font-size: 22px;
-  color: #808080;
+  font-size: 24px;
+  line-height: 34px;
+  color: var(--mute);
 }
 
 .seasons-watched-action {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  margin: 0;
-  padding: 10px 18px;
-  min-height: 48px;
-  border: none;
-  border-radius: 10px;
-  background: rgba(61, 154, 72, 0.95);
-  color: #fff;
-  font: inherit;
-  font-size: 22px;
-  font-weight: 700;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-
-.seasons-watched-action:hover,
-.seasons-watched-action:focus {
-  outline: none;
-  -webkit-filter: brightness(1.12);
-  filter: brightness(1.12);
-}
-
-.seasons-watched-action > * + * {
-  margin-left: 10px;
-}
-
-.seasons-watched-action-label {
+  height: 64px;
+  margin-left: 24px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 24px;
+  font-weight: 600;
   white-space: nowrap;
-}
-
-.seasons-hint-key-dots {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  position: relative;
-}
-
-.seasons-hint-key-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
-}
-
-.seasons-hint-key-dots.dots-2 .seasons-hint-key-dot + .seasons-hint-key-dot {
-  margin-left: 5px;
+  cursor: pointer;
 }
 
 .seasons-container {
-  display: flex;
-  flex-direction: column;
   flex: 1;
   overflow-y: auto;
-  padding-bottom: 40px;
+  margin: 0 -16px;
+  padding: 0 16px 40px;
   scrollbar-width: none;
-  -ms-overflow-style: none;
 }
 
-.seasons-container::-webkit-scrollbar {
+.seasons-container::-webkit-scrollbar,
+.episode-grid::-webkit-scrollbar {
   display: none;
 }
 
@@ -110,141 +224,42 @@
   align-items: center;
   justify-content: center;
   height: 50%;
-  color: #808080;
-  font-size: 18px;
+  font-size: 26px;
+  color: var(--mute);
 }
 
 .episode-row {
-  margin-bottom: 32px;
+  margin-bottom: 28px;
 }
 
-.seasons-episode-grid .episode-card {
-  width: var(--card-width, 280px);
-  margin-right: 0;
-}
-
-.seasons-episode-grid .episode-thumbnail {
-  height: calc(var(--card-width, 280px) * 0.5625);
+.episode-row .row-title {
+  margin-bottom: 14px;
+  font-family: var(--font-title);
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 44px;
 }
 
 .episode-grid {
   display: flex;
   overflow-x: auto;
-  padding: 16px 0;
-  margin: -16px 0;
+  margin: -12px;
+  padding: 12px;
   scrollbar-width: none;
 }
 
-.episode-card {
-  flex-shrink: 0;
-  width: 280px;
-  margin-right: 32px;
-  cursor: pointer;
+.episode-grid .episode-card {
+  margin-right: 28px;
 }
 
-.episode-card:last-child {
+.episode-grid .episode-card:last-child {
   margin-right: 0;
 }
 
-.episode-grid::-webkit-scrollbar {
-  display: none;
+.seasons-episode-grid .episode-card {
+  width: var(--card-width, 300px);
 }
 
-.episode-card.focused {
-  z-index: 10;
-}
-
-.episode-thumbnail {
-  position: relative;
-  width: 100%;
-  height: 158px;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: #1f1f1f;
-  border: 2px solid transparent;
-}
-
-.episode-card.focused .episode-thumbnail {
-  border-color: #e50914;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
-}
-
-.episode-thumbnail img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.episode-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 100%);
-}
-
-.episode-placeholder-number {
-  font-size: 48px;
-  font-weight: 700;
-  color: #333;
-}
-
-.episode-duration {
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
-  background: rgba(0, 0, 0, 0.8);
-  color: #ffffff;
-  font-size: 18px;
-  padding: 2px 6px;
-  border-radius: 2px;
-}
-
-.episode-watched-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  background: #46d369;
-  color: #000;
-  font-size: 18px;
-  font-weight: 700;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.episode-card.watched .episode-thumbnail {
-  opacity: 0.6;
-}
-
-.episode-info {
-  padding: 12px 4px;
-}
-
-.episode-number {
-  display: block;
-  font-size: 18px;
-  color: #808080;
-  margin-bottom: 4px;
-}
-
-.episode-title {
-  display: block;
-  font-size: 22px;
-  font-weight: 500;
-  color: #ffffff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.episode-row .row-title {
-  font-size: 26px;
-  font-weight: 600;
-  color: #ffffff;
-  margin-bottom: 16px;
+.seasons-episode-grid .episode-thumbnail {
+  height: calc(var(--card-width, 300px) * 0.5625);
 }

@@ -37,4 +37,21 @@ describe('EpisodeCard', () => {
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('.episode-placeholder-number')?.textContent).toBe('1')
   })
+
+  it('shows number, duration, remaining time and progress', () => {
+    const { container } = render(
+      <EpisodeCard episode={{ ...episode, number: 4, duration: 3000, watching: { status: 0, time: 1200 } }} focused={false} />
+    )
+    expect(container.querySelector('.episode-name')?.textContent).toBe('4.The One with a Broken Thumbnail')
+    expect(container.querySelector('.episode-facts')?.textContent).toBe('50 min · 30 min left')
+    expect((container.querySelector('.episode-progress-fill') as HTMLElement).style.width).toBe('40%')
+  })
+
+  it('shows a mark instead of progress once watched', () => {
+    const { container } = render(
+      <EpisodeCard episode={{ ...episode, watched: 1, duration: 3000, watching: { status: 1, time: 1200 } }} focused />
+    )
+    expect(container.querySelector('.episode-watched-badge')).not.toBeNull()
+    expect(container.querySelector('.episode-progress')).toBeNull()
+  })
 })

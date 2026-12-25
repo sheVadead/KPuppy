@@ -1,24 +1,14 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'preact/hooks'
 import { getItem, toggleWatched, ItemDetails } from '../api/kinopub'
 import { EpisodeRow } from '../components/EpisodeRow'
-import { EpisodeCard } from '../components/EpisodeCard'
+import { EpisodeCard, getEpisodeCardLabels } from '../components/EpisodeCard'
+import { RemoteKeyDots } from '../components/RemoteKeyDots'
 import { VirtualGrid } from '../components/VirtualGrid'
 import { useKeyboardNavigation, useScrollToFocused, useGridLayout, createGridNavigationHandlers } from '../hooks'
 import { LoadingState } from '../components/LoadingSpinner'
 import { useI18n } from '../i18n'
 import '../styles/seasons.css'
 import '../styles/category.css'
-
-/** LG Magic Remote: red=1, green=2, yellow=3, blue=4 dots. */
-function RemoteKeyDots({ count }: { count: 1 | 2 | 3 | 4 }) {
-  return (
-    <span class={`seasons-hint-key-dots dots-${count}`} aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
-        <span key={i} class="seasons-hint-key-dot" />
-      ))}
-    </span>
-  )
-}
 
 interface SeasonsScreenProps {
   itemId: number
@@ -30,6 +20,7 @@ interface SeasonsScreenProps {
 
 export function SeasonsScreen({ itemId, onBack, onPlay, onNavigateToMenu, isActive }: SeasonsScreenProps) {
   const { t } = useI18n()
+  const cardLabels = useMemo(() => getEpisodeCardLabels(t), [t])
   const [item, setItem] = useState<ItemDetails | null>(null)
   const [loading, setLoading] = useState(true)
   const [focusedRow, setFocusedRow] = useState(0)
@@ -282,6 +273,7 @@ export function SeasonsScreen({ itemId, onBack, onPlay, onNavigateToMenu, isActi
                   episode={episode}
                   seriesPoster={seriesPoster}
                   focused={focused}
+                  labels={cardLabels}
                   onHover={() => hoverEpisode(seasonIndex, index)}
                   onSelect={() => {
                     hoverEpisode(seasonIndex, index)
@@ -311,6 +303,7 @@ export function SeasonsScreen({ itemId, onBack, onPlay, onNavigateToMenu, isActi
               episodes={season.episodes}
               seriesPoster={seriesPoster}
               focusedIndex={rowIndex === focusedRow ? focusedCol : null}
+              labels={cardLabels}
               scrollToFocused={scrollWithFocus && rowIndex === focusedRow}
               onSelect={(colIndex) => hoverEpisode(rowIndex, colIndex)}
               onActivate={(colIndex) => {

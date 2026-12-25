@@ -1,40 +1,68 @@
+import { useEffect, useRef } from 'preact/hooks'
 import { BookmarkFolder } from '../api/kinopub'
+import type { FolderDialogStatus } from '../hooks/useBookmarkFolders'
 import { useI18n } from '../i18n'
+import { isPointerActive } from '../utils/pointerActivity'
+import { LoadingSpinner } from './LoadingSpinner'
 
 interface FolderDialogProps {
+  status: FolderDialogStatus
   folders: BookmarkFolder[]
-  bookmarkedFolderIds: number[]
+  selectedIds: number[]
+  /** Position after the last folder is the Close button. */
   focusedIndex: number
-  onSelect: (index: number) => void
-  onConfirm: (index?: number) => void
+  onFocus: (index: number) => void
+  /** A folder toggles; the last position closes, or retries after an error. */
+  onActivate: (index: number) => void
+  onClose: () => void
 }
 
-export function FolderDialog({ folders, bookmarkedFolderIds, focusedIndex, onSelect, onConfirm }: FolderDialogProps) {
+export function FolderDialog({ status, folders, selectedIds, focusedIndex, onFocus, onActivate, onClose }: FolderDialogProps) {
   const { t } = useI18n()
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const list = listRef.current
+    const option = list?.children[focusedIndex] as HTMLElement | undefined
+    if (!list || !option) return
+    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop
+    const overflow = option.offsetTop + option.offsetHeight - list.clientHeight
+    if (overflow > list.scrollTop) list.scrollTop = overflow
+  }, [focusedIndex])
 
   return (
-    <div class="item-folder-dialog-overlay">
-      <div class="item-folder-dialog">
-        <h2>{t.addToBookmarks}</h2>
-        <div class="item-folder-list">
-          {folders.map((folder, idx) => (
-            <div
-              key={folder.id}
-              class={`item-folder-option ${focusedIndex === idx ? 'focused' : ''}`}
-              onMouseEnter={() => onSelect(idx)}
-              onClick={() => onConfirm(idx)}
-            >
-              <span class="item-folder-name">{folder.title}</span>
-              {bookmarkedFolderIds.includes(folder.id) && (
-                <span class="item-folder-added">✓</span>
-              )}
-              <span class="item-folder-count">{folder.count}</span>
-            </div>
-          ))}
-        </div>
-        {folders.length === 0 && (
-          <p class="item-folder-empty">{t.errorNoItems}</p>
+    <div class="ui-dim" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
+      <div class="ui-dialog item-folder-dialog" role="dialog">
+        <h2 class="ui-dialog-title">{t.addToBookmarks}</h2>
+        {status === 'loading' && <LoadingSpinner size="md" />}
+        {status === 'error' && <p>{t.errorLoading}</p>}
+        {status === 'ready' && folders.length === 0 && <p class="item-folder-empty">{t.itemNoFolders}</p>}
+        {folders.length > 0 && (
+          <div class="item-folder-list" ref={listRef}>
+            {folders.map((folder, index) => (
+              <button
+                key={folder.id}
+                type="button"
+                class={`ui-option item-folder-option ${selectedIds.includes(folder.id) ? 'checked' : ''} ${focusedIndex === index ? 'focused' : ''}`}
+                onMouseEnter={() => { if (isPointerActive()) onFocus(index) }}
+                onClick={() => onActivate(index)}
+              >
+                <span class="item-menu-label">{folder.title}</span>
+                <span class="item-menu-meta">{folder.count}</span>
+              </button>
+            ))}
+          </div>
         )}
+        <div class="ui-dialog-actions">
+          <button
+            type="button"
+            class={`ui-button ${focusedIndex === folders.length ? 'focused' : ''}`}
+            onMouseEnter={() => { if (isPointerActive()) onFocus(folders.length) }}
+            onClick={() => (status === 'loading' ? onClose() : onActivate(folders.length))}
+          >
+            {status === 'error' ? t.retry : t.itemClose}
+          </button>
+        </div>
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 import { useRef } from 'preact/hooks'
 import { Episode } from '../api/kinopub'
-import { EpisodeCard } from './EpisodeCard'
+import { EpisodeCard, EpisodeCardLabels } from './EpisodeCard'
 import { useScrollToFocused } from '../hooks'
 
 interface EpisodeRowProps {
@@ -8,6 +8,7 @@ interface EpisodeRowProps {
   episodes: Episode[]
   seriesPoster?: string
   focusedIndex: number | null
+  labels?: EpisodeCardLabels
   /** Auto-scroll row to focused card (keyboard/D-pad only; not pointer hover). */
   scrollToFocused?: boolean
   /** Focus only (mouse hover / d-pad position). */
@@ -16,7 +17,7 @@ interface EpisodeRowProps {
   onActivate?: (index: number) => void
 }
 
-export function EpisodeRow({ title, episodes, seriesPoster, focusedIndex, scrollToFocused = true, onSelect, onActivate }: EpisodeRowProps) {
+export function EpisodeRow({ title, episodes, seriesPoster, focusedIndex, labels, scrollToFocused = true, onSelect, onActivate }: EpisodeRowProps) {
   const gridRef = useRef<HTMLDivElement>(null)
 
   useScrollToFocused({
@@ -42,6 +43,7 @@ export function EpisodeRow({ title, episodes, seriesPoster, focusedIndex, scroll
             episode={episode}
             seriesPoster={seriesPoster}
             focused={index === focusedIndex}
+            labels={labels}
             onHover={() => onSelect?.(index)}
             onSelect={() => (onActivate || onSelect)?.(index)}
           />

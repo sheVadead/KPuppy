@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Season } from '../../src/api/kinopub'
-import { buildSeasonsSummary, getContinueAction, getContinueEpisode, getEpisodeNeighbors } from '../../src/utils/episodes'
+import { buildSeasonsSummary, findLastPlayedEpisode, getContinueAction, getContinueEpisode, getEpisodeNeighbors, getSeasonStartIndex, markEpisodeWatched } from '../../src/utils/episodes'
 
 function episode(id: number, number: number, watching?: { status?: number; time?: number }, extras?: { title?: string; duration?: number; watched?: number }) {
   return {
@@ -224,5 +224,46 @@ describe('buildSeasonsSummary', () => {
         ]
       }
     ])
+  })
+})
+
+describe('episodes left in the credits', () => {
+  it('continue with the next one', () => {
+    const seasons: Season[] = [{
+      number: 1,
+      episodes: [episode(1, 1, { status: 0, time: 2990 }, { duration: 3000 }), episode(2, 2)]
+    }]
+    expect(getContinueAction(seasons)).toEqual({ kind: 'continue', season: 1, episode: 2 })
+    expect(getSeasonStartIndex(seasons[0])).toBe(1)
+  })
+})
+
+describe('markEpisodeWatched', () => {
+  it('changes one episode and reopens a finished season', () => {
+    const seasons: Season[] = [{
+      number: 1,
+      watching: { status: 1 },
+      episodes: [episode(1, 1, { status: 1 }), episode(2, 2, { status: 1 })]
+    }]
+    const marked = markEpisodeWatched(seasons, 1, 2, false)
+    expect(getContinueAction(marked)).toEqual({ kind: 'continue', season: 1, episode: 2 })
+    expect(marked[0].episodes[0]).toBe(seasons[0].episodes[0])
+    expect(seasons[0].episodes[1].watched).toBe(1)
+  })
+})
+
+describe('findLastPlayedEpisode', () => {
+  const make = (times: number[]): Season[] => [{
+    number: 1,
+    episodes: times.map((time, i) => episode(i + 1, i + 1, { status: 0, time }))
+  }]
+
+  it('returns the launched episode when nothing changed', () => {
+    expect(findLastPlayedEpisode(make([5, 0, 0]), make([5, 0, 0]), { season: 1, episode: 2 })).toEqual({ season: 1, episode: 2 })
+  })
+
+  it('follows the player forward and back', () => {
+    expect(findLastPlayedEpisode(make([0, 0, 0]), make([0, 90, 10]), { season: 1, episode: 2 })).toEqual({ season: 1, episode: 3 })
+    expect(findLastPlayedEpisode(make([0, 0, 0]), make([10, 90, 0]), { season: 1, episode: 2 })).toEqual({ season: 1, episode: 1 })
   })
 })

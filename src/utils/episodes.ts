@@ -1,5 +1,5 @@
-import type { Season } from '../api/kinopub'
-import { WatchingStatus } from './watching'
+import type { Episode, Season } from '../api/kinopub'
+import { getResumeTime, WatchingStatus } from './watching'
 
 export interface EpisodeNavigationTarget {
   season: number
@@ -50,13 +50,21 @@ function isFinished(status?: number): boolean {
   return status === WatchingStatus.Watched
 }
 
+/** Marked as watched on Kinopub. */
+export function isEpisodeWatched(
+  episode: { watched?: number; watching?: { status?: number } }
+): boolean {
+  return episode.watched === 1 || isFinished(episode.watching?.status)
+}
+
 function isEpisodeFinished(
-  episode: { watched?: number; watching?: { status?: number } },
+  episode: { watched?: number; duration?: number; watching?: { status?: number; time?: number } },
   seasonWatched?: boolean
 ): boolean {
-  if (seasonWatched) return true
-  if (episode.watched === 1) return true
-  return isFinished(episode.watching?.status)
+  if (seasonWatched || isEpisodeWatched(episode)) return true
+  // Stopped in the credits: getResumeTime would start it over, so move on.
+  const time = episode.watching?.time ?? 0
+  return time > 0 && getResumeTime(episode.watching, episode.duration) === 0
 }
 
 function episodeHasProgress(episode: {
@@ -159,4 +167,72 @@ export function getEpisodeNeighbors(
     previousEpisode: currentIndex > 0 ? episodes[currentIndex - 1] : undefined,
     nextEpisode: currentIndex < episodes.length - 1 ? episodes[currentIndex + 1] : undefined
   }
+}
+
+/** Seasons and their episodes in numeric order; the API data stays untouched. */
+export function orderSeasons(seasons: Season[] | undefined): Season[] {
+  if (!seasons) return []
+  return seasons
+    .slice()
+    .sort((a, b) => a.number - b.number)
+    .map(season => ({ ...season, episodes: season.episodes.slice().sort((a, b) => a.number - b.number) }))
+}
+
+/** Where a season opens: its first unfinished episode, or the first one. */
+export function getSeasonStartIndex(season: Season | undefined): number {
+  if (!season || isFinished(season.watching?.status)) return 0
+  return Math.max(0, season.episodes.findIndex(episode => !isEpisodeFinished(episode)))
+}
+
+/** Copy of the seasons with one episode marked as watched or not watched. */
+export function markEpisodeWatched(
+  seasons: Season[],
+  seasonNumber: number,
+  episodeNumber: number,
+  watched: boolean
+): Season[] {
+  return seasons.map(season => {
+    if (season.number !== seasonNumber) return season
+    return {
+      ...season,
+      // One unwatched episode means the season is no longer finished.
+      watching: watched ? season.watching : undefined,
+      episodes: season.episodes.map(episode => episode.number !== episodeNumber ? episode : {
+        ...episode,
+        watched: watched ? 1 : 0,
+        watching: {
+          ...episode.watching,
+          status: watched ? WatchingStatus.Watched : WatchingStatus.NotStarted,
+          time: watched ? episode.watching?.time : 0
+        }
+      })
+    }
+  })
+}
+
+/**
+ * The episode the player was left on. The player can move on by itself, so
+ * compare progress before and after: later episodes win over the launched one.
+ */
+export function findLastPlayedEpisode(
+  before: Season[] | undefined,
+  after: Season[] | undefined,
+  launched: EpisodeNavigationTarget
+): EpisodeNavigationTarget {
+  const previous: Record<string, Episode> = {}
+  orderSeasons(before).forEach(season => season.episodes.forEach(episode => {
+    previous[`${season.number}:${episode.number}`] = episode
+  }))
+
+  let earlier: EpisodeNavigationTarget | null = null
+  let later: EpisodeNavigationTarget | null = null
+  orderSeasons(after).forEach(season => season.episodes.forEach(episode => {
+    const old = previous[`${season.number}:${episode.number}`]
+    if ((old?.watching?.time ?? 0) === (episode.watching?.time ?? 0)) return
+    const target = { season: season.number, episode: episode.number }
+    const order = target.season - launched.season || target.episode - launched.episode
+    if (order > 0) later = target
+    else if (order < 0) earlier = target
+  }))
+  return later || earlier || launched
 }
