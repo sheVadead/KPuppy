@@ -178,7 +178,7 @@ describe('PlayerScreen', () => {
       fireEvent.keyDown(document, { keyCode: 403 })
       fireEvent.keyDown(document, { keyCode: 40 })
 
-      expect(screen.getByRole('button', { name: '720p' }).classList.contains('quality-focused')).toBe(true)
+      expect(screen.getByRole('button', { name: '720p' }).classList.contains('focused')).toBe(true)
       expect(screen.getByRole('button', { name: '1080p', pressed: true })).toBeDefined()
       expect(video.src).toBe(mockProps.url)
 
@@ -268,8 +268,9 @@ describe('PlayerScreen', () => {
 
       expect(screen.getByText('Versions')).toBeDefined()
       fireEvent.keyDown(document, { keyCode: 406 })
-      expect(screen.getByText("Director's Cut")).toBeDefined()
-      expect(screen.getByText('Theatrical')).toBeDefined()
+      const titles = Array.from(document.querySelectorAll('.player-panel .player-episode-item-title'), el => el.textContent)
+      expect(titles).toEqual(["Director's Cut", 'Theatrical'])
+      expect(document.querySelector('.player-hint-episodes .player-hint-value')?.textContent).toBe("Director's Cut")
     })
 
     it('does not reload when the current version is selected again', () => {
@@ -440,7 +441,7 @@ describe('PlayerScreen', () => {
         fireEvent.keyDown(document, { keyCode: 40 })
       }
 
-      const selected = document.querySelector('.player-panel-item.selected')
+      const selected = document.querySelector('.player-panel-item.focused')
       const list = document.querySelector('.player-panel-list')
       expect(selected).not.toBeNull()
       expect(list?.contains(selected)).toBe(true)
@@ -468,7 +469,7 @@ describe('PlayerScreen', () => {
 
       expect(document.querySelector('.player-overlay')).not.toBeNull()
       expect(document.querySelector('.player-panel-title')?.textContent).toBe('Subtitles')
-      expect(document.querySelector('.player-panel-item.selected')?.textContent).toBe('Español')
+      expect(document.querySelector('.player-panel-item.focused')?.textContent).toBe('Español')
     })
   })
 

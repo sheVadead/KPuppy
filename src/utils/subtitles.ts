@@ -1,4 +1,5 @@
 import type { Subtitle } from '../api/kinopub'
+import type { SavedSubtitleTrack } from '../storage'
 
 const SUBTITLE_LANG_NAMES: Record<string, string> = {
   rus: 'Русский', ru: 'Русский',
@@ -116,6 +117,44 @@ export function summarizeSubtitleTracks(subs: Subtitle[]): string {
     .join(' · ')
 }
 
+/** Labels for a list of tracks; same-language ones get a number: "Русский 1", "Русский 2". */
+export function subtitleTrackLabels(subs: Array<{ lang: string; forced?: boolean }>): string[] {
+  const names = subs.map(sub => subtitleLanguageLabel(sub.lang, sub.forced))
+  return names.map((name, index) => {
+    if (names.indexOf(name) === names.lastIndexOf(name)) return name
+    return `${name} ${names.slice(0, index + 1).filter(other => other === name).length}`
+  })
+}
+
+/** Describe a track so that it can be found again in another episode. */
+export function describeSubtitleTrack(
+  subs: Array<{ lang: string; forced?: boolean }>,
+  index: number
+): SavedSubtitleTrack | null {
+  const sub = subs[index]
+  if (!sub) return null
+  const label = subtitleLanguageLabel(sub.lang, sub.forced)
+  const position = subs.slice(0, index).filter(other => subtitleLanguageLabel(other.lang, other.forced) === label).length
+  return { lang: normalizeSubtitleLang(sub.lang), forced: isForcedSubtitle(sub), position }
+}
+
+/** Index of a remembered track, or -1 when this episode has no such language. */
+export function findSubtitleTrack(
+  subs: Array<{ lang: string; forced?: boolean }>,
+  saved: SavedSubtitleTrack | null | undefined
+): number {
+  if (!saved) return -1
+  const label = subtitleLanguageLabel(saved.lang, saved.forced)
+  let found = -1
+  let position = 0
+  for (let i = 0; i < subs.length; i++) {
+    if (subtitleLanguageLabel(subs[i].lang, subs[i].forced) !== label) continue
+    found = i
+    if (position++ === saved.position) break
+  }
+  return found
+}
+
 export interface SubtitleCue {
   start: number
   end: number
@@ -187,14 +226,54 @@ export function parseSubtitleCues(source: string): SubtitleCue[] {
     })
   }
 
-  return cues.sort((a, b) => a.start - b.start)
+  // Array.sort is not stable before Chrome 70; keep file order for equal starts.
+  return cues
+    .map((cue, index) => ({ cue, index }))
+    .sort((a, b) => a.cue.start - b.cue.start || a.index - b.index)
+    .map(({ cue }) => cue)
 }
 
-export function subtitleTextAt(cues: SubtitleCue[], time: number): string {
-  const active: string[] = []
-  for (const cue of cues) {
-    if (cue.start > time) break
-    if (time < cue.end) active.push(cue.text)
+interface SubtitleTimeline {
+  /** Ascending moments when the visible text changes; texts[i] holds from starts[i]. */
+  starts: number[]
+  texts: string[]
+}
+
+const timelines = new WeakMap<SubtitleCue[], SubtitleTimeline>()
+
+function buildTimeline(cues: SubtitleCue[]): SubtitleTimeline {
+  const moments: number[] = []
+  for (const cue of cues) moments.push(cue.start, cue.end)
+  moments.sort((a, b) => a - b)
+
+  const starts: number[] = []
+  const texts: string[] = []
+  let active: SubtitleCue[] = []
+  let next = 0
+  for (const moment of moments) {
+    if (starts.length > 0 && starts[starts.length - 1] === moment) continue
+    while (next < cues.length && cues[next].start <= moment) active.push(cues[next++])
+    active = active.filter(cue => cue.end > moment)
+    starts.push(moment)
+    texts.push(active.map(cue => cue.text).join('\n'))
   }
-  return active.join('\n')
+  return { starts, texts }
+}
+
+/** Text visible at a moment. `cues` must be sorted by start and not mutated afterwards. */
+export function subtitleTextAt(cues: SubtitleCue[], time: number): string {
+  let timeline = timelines.get(cues)
+  if (!timeline) {
+    timeline = buildTimeline(cues)
+    timelines.set(cues, timeline)
+  }
+
+  let low = 0
+  let high = timeline.starts.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (timeline.starts[middle] <= time) low = middle + 1
+    else high = middle
+  }
+  return low > 0 ? timeline.texts[low - 1] : ''
 }

@@ -239,6 +239,18 @@ export interface Translations {
   // area:item
 
   // area:player
+  subtitlesMain: string
+  subtitlesAdditional: string
+  subtitlesRetry: string
+  playerPlay: string
+  playerPause: string
+  playerQuality: string
+  playerNextEpisode: string
+  playerBack: string
+  playerErrorTitle: string
+  playerErrorNetwork: string
+  playerErrorFormat: string
+  playerErrorUnknown: string
 
   // area:catalog
 
@@ -451,6 +463,18 @@ const en: Translations = {
   // area:item
 
   // area:player
+  subtitlesMain: 'Main',
+  subtitlesAdditional: 'Additional',
+  subtitlesRetry: 'press OK to try again',
+  playerPlay: 'Play',
+  playerPause: 'Pause',
+  playerQuality: 'Quality',
+  playerNextEpisode: 'Next episode',
+  playerBack: 'Back',
+  playerErrorTitle: 'This video will not play',
+  playerErrorNetwork: 'No connection to the video server. Check the internet and try again.',
+  playerErrorFormat: 'The TV could not play this video. Try again or pick another quality.',
+  playerErrorUnknown: 'Something went wrong during playback. Try again.',
 
   // area:catalog
 
@@ -663,6 +687,18 @@ const ru: Translations = {
   // area:item
 
   // area:player
+  subtitlesMain: 'Главные',
+  subtitlesAdditional: 'Дополнительные',
+  subtitlesRetry: 'OK — ещё раз',
+  playerPlay: 'Смотреть',
+  playerPause: 'Пауза',
+  playerQuality: 'Качество',
+  playerNextEpisode: 'Следующая серия',
+  playerBack: 'Назад',
+  playerErrorTitle: 'Видео не воспроизводится',
+  playerErrorNetwork: 'Нет связи с видеосервером. Проверьте интернет и попробуйте ещё раз.',
+  playerErrorFormat: 'Телевизор не смог воспроизвести это видео. Попробуйте ещё раз или выберите другое качество.',
+  playerErrorUnknown: 'Во время воспроизведения что-то пошло не так. Попробуйте ещё раз.',
 
   // area:catalog
 
@@ -875,6 +911,18 @@ const de: Translations = {
   // area:item
 
   // area:player
+  subtitlesMain: 'Haupt',
+  subtitlesAdditional: 'Zusätzlich',
+  subtitlesRetry: 'OK: erneut versuchen',
+  playerPlay: 'Abspielen',
+  playerPause: 'Pause',
+  playerQuality: 'Qualität',
+  playerNextEpisode: 'Nächste Folge',
+  playerBack: 'Zurück',
+  playerErrorTitle: 'Video wird nicht abgespielt',
+  playerErrorNetwork: 'Keine Verbindung zum Videoserver. Prüfe das Internet und versuche es erneut.',
+  playerErrorFormat: 'Der Fernseher konnte dieses Video nicht abspielen. Versuche es erneut oder wähle eine andere Qualität.',
+  playerErrorUnknown: 'Bei der Wiedergabe ist etwas schiefgelaufen. Versuche es erneut.',
 
   // area:catalog
 
@@ -1087,6 +1135,18 @@ const uk: Translations = {
   // area:item
 
   // area:player
+  subtitlesMain: 'Головні',
+  subtitlesAdditional: 'Додаткові',
+  subtitlesRetry: 'OK — ще раз',
+  playerPlay: 'Дивитися',
+  playerPause: 'Пауза',
+  playerQuality: 'Якість',
+  playerNextEpisode: 'Наступна серія',
+  playerBack: 'Назад',
+  playerErrorTitle: 'Відео не відтворюється',
+  playerErrorNetwork: 'Немає зв’язку з відеосервером. Перевірте інтернет і спробуйте ще раз.',
+  playerErrorFormat: 'Телевізор не зміг відтворити це відео. Спробуйте ще раз або виберіть іншу якість.',
+  playerErrorUnknown: 'Під час відтворення щось пішло не так. Спробуйте ще раз.',
 
   // area:catalog
 

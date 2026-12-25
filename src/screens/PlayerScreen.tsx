@@ -2,13 +2,19 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { Audio, Subtitle, VideoFile } from '../api/kinopub'
 import { withHlsAudioIndex, getStreamUrl, getAvailableQualities } from '../webos/player'
-import { saveAudioPreference, getAudioTrackName } from '../storage'
+import { saveAudioPreference, getAudioTrackName, getAudioTrackBaseName } from '../storage'
 import { KEY_CODES } from '../hooks'
 import { useI18n } from '../i18n'
 import { SubtitleOverlay } from '../components/SubtitleOverlay'
-import { SubtitleCue, fetchSubtitleCues, sortSubtitleTracks, subtitleLanguageLabel } from '../utils/subtitles'
 import type { EpisodeNavigationTarget, SeasonSummary } from '../utils/episodes'
+import { isPointerActive } from '../utils/pointerActivity'
 import { isVideosSummary } from '../utils/videoVersions'
+import { formatTime } from '../player/formatTime'
+import { PlayerControls, type PlayerControl, type PlayerControlId } from '../player/PlayerControls'
+import { PlayerError, type PlaybackError, type PlayerErrorAction } from '../player/PlayerError'
+import { ChoicePanel, EpisodesPanel, SubtitlesPanel } from '../player/PlayerPanels'
+import { useKeySeek } from '../player/useKeySeek'
+import { chooseSubtitle, useSubtitles, type SubtitleSelection, type SubtitleSlot } from '../player/useSubtitles'
 import {
   collectLiveHlsDiagnostics,
   createLiveHls,
@@ -20,49 +26,11 @@ import {
   shouldPreferMseHls
 } from '../player/mseHls'
 import '../styles/player.css'
-
-function IconAudio() {
-  return (
-    <svg class="player-hint-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zm-7 8a1 1 0 0 1 2 0 5 5 0 0 0 10 0 1 1 0 1 1 2 0 7 7 0 0 1-6 6.93V21a1 1 0 1 1-2 0v-3.07A7 7 0 0 1 5 11z" />
-    </svg>
-  )
-}
-
-function IconSubtitles() {
-  return (
-    <svg class="player-hint-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M4 5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H4zm2 11h5a1 1 0 1 1 0 2H6a1 1 0 1 1 0-2zm7 0h5a1 1 0 1 1 0 2h-5a1 1 0 1 1 0-2zM6 12h12a1 1 0 1 1 0 2H6a1 1 0 1 1 0-2z" />
-    </svg>
-  )
-}
-
-function IconQuality() {
-  return (
-    <span class="player-hint-icon player-hint-icon-hd" aria-hidden="true">HD</span>
-  )
-}
-
-function IconEpisodes() {
-  return (
-    <svg class="player-hint-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M4 5h16a1 1 0 0 1 1 1v3H3V6a1 1 0 0 1 1-1zm-1 6h18v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-7zm4 2v3h2v-3H7zm4 0v3h6v-3h-6z" />
-    </svg>
-  )
-}
-
-/** LG Magic Remote colored keys: red=1, green=2, yellow=3, blue=4 dots. */
-function RemoteKeyDots({ count }: { count: 1 | 2 | 3 | 4 }) {
-  return (
-    <span class={`player-hint-key-dots dots-${count}`} aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
-        <span key={i} class="player-hint-key-dot" />
-      ))}
-    </span>
-  )
-}
-
 export const PROGRESS_SAVE_INTERVAL_MS = 10000
+const CONTROLS_HIDE_MS = 5000
+/** Moving through a list applies the option after this pause: each one reloads the stream or a file. */
+const PREVIEW_DELAY_MS = 500
+const NEXT_EPISODE_OFFER_S = 30
 
 function playVideo(video: HTMLVideoElement | null | undefined): void {
   if (!video) return
@@ -95,21 +63,22 @@ export interface PlayerProps {
   onTimeUpdate?: (time: number) => void
 }
 
+type PlayerPanelId = 'none' | 'audio' | 'subtitles' | 'quality' | 'episodes'
+
+/** What the arrows act on while no panel is open. */
+type FocusZone = 'timeline' | 'row' | 'offer'
+
 interface ControlsState {
   visible: boolean
-  activePanel: 'none' | 'audio' | 'subtitles' | 'quality' | 'episodes'
+  activePanel: PlayerPanelId
   selectedAudioIndex: number
-  selectedSubtitleIndex: number
   selectedQuality: string | null
-  qualityFocusIndex: number
 }
 
 interface EpisodesPanelFocus {
   seasonIndex: number
   episodeIndex: number
 }
-
-type PrimaryControl = 'previous' | 'play' | 'next'
 
 function resolveEpisodesFocus(
   seasonsSummary: SeasonSummary[] | undefined,
@@ -176,45 +145,40 @@ export function PlayerScreen({
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [buffered, setBuffered] = useState(0)
-  const [subtitleLoading, setSubtitleLoading] = useState(false)
-  const [subtitleFailed, setSubtitleFailed] = useState(false)
-  const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[] | null>(null)
-  const subtitleCacheRef = useRef<Map<string, SubtitleCue[]>>(new Map())
-  const subtitleRequestRef = useRef(0)
-  const audioApplyTimerRef = useRef<number>(0)
-  const pendingAudioIndexRef = useRef<number | null>(null)
-  const subtitleApplyTimerRef = useRef<number>(0)
-  const pendingSubtitleIndexRef = useRef<number | null>(null)
-  const flushSubtitleSelectionRef = useRef<() => void>(() => {})
-  const panelListRef = useRef<HTMLDivElement>(null)
-  /** Debounce HLS reload / SRT fetch while browsing lists with Up/Down. */
-  const AUDIO_SELECT_DEBOUNCE_MS = 500
-  const SUBTITLE_SELECT_DEBOUNCE_MS = 500
+  const [isBuffering, setIsBuffering] = useState(true)
   const [controls, setControls] = useState<ControlsState>({
     visible: true,
     activePanel: 'none',
     selectedAudioIndex: Math.max(0, Math.min(initialAudioIndex, Math.max(0, audios.length - 1))),
-    selectedSubtitleIndex: -1,
-    selectedQuality: initialQuality || availableQualities[0] || null,
-    qualityFocusIndex: 0
+    selectedQuality: initialQuality || availableQualities[0] || null
   })
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [playbackError, setPlaybackError] = useState<PlaybackError | null>(null)
+  const [errorFocus, setErrorFocus] = useState<PlayerErrorAction>('retry')
+  const [retryCount, setRetryCount] = useState(0)
   const [liveDiagLines, setLiveDiagLines] = useState<string[] | null>(null)
   const [isLiveStream, setIsLiveStream] = useState(false)
   const [hoverPreview, setHoverPreview] = useState<{ percent: number; time: number } | null>(null)
-  const [primaryControlsActive, setPrimaryControlsActive] = useState(false)
-  const [primaryControlFocus, setPrimaryControlFocus] = useState<PrimaryControl>('play')
+  const [zone, setZone] = useState<FocusZone>('timeline')
+  /** The pointer, not a key, put the focus where it is. */
+  const pointerFocusRef = useRef(false)
+  const pointerPositionRef = useRef<{ x: number; y: number } | null>(null)
+  const [rowFocus, setRowFocus] = useState<PlayerControlId>('play')
+  /** Focused option of the audio, quality or subtitles panel; -1 is "off". */
+  const [optionFocus, setOptionFocus] = useState(0)
+  const [subtitleSlot, setSubtitleSlot] = useState<SubtitleSlot>('main')
+  const previewTimerRef = useRef(0)
+  /** What Back returns to. */
+  const [committed, setCommitted] = useState<{ audio: number; subtitles: SubtitleSelection }>({ audio: 0, subtitles: { main: -1, additional: -1 } })
+  /** Subtitles when the current tab was entered: every preview in it starts from here. */
+  const tabBaseRef = useRef<SubtitleSelection>({ main: -1, additional: -1 })
   const [episodesFocus, setEpisodesFocus] = useState<EpisodesPanelFocus>(() => (
     resolveEpisodesFocus(seasonsSummary, season, episode)
   ))
 
   const hasEpisodesPanel = Boolean(seasonsSummary && seasonsSummary.length > 0)
   const versionsPanel = isVideosSummary(seasonsSummary)
-  const selectableSubs = useMemo(
-    () => sortSubtitleTracks(subtitles.filter(sub => Boolean(sub.url))),
-    [subtitles]
-  )
-  const hasSubtitles = selectableSubs.length > 0
+  const subs = useSubtitles(subtitles, itemId, url)
+  const hasSubtitles = subs.tracks.length > 0
 
   const clearVideoTracks = useCallback((video: HTMLVideoElement) => {
     while (video.firstChild) {
@@ -236,38 +200,34 @@ export function PlayerScreen({
     liveStreamRef.current = false
     lastHlsErrorRef.current = null
     // Drop previous episode <track> nodes — same <video> is reused across auto-next.
-    subtitleRequestRef.current += 1
-    pendingSubtitleIndexRef.current = null
-    if (subtitleApplyTimerRef.current) {
-      window.clearTimeout(subtitleApplyTimerRef.current)
-      subtitleApplyTimerRef.current = 0
-    }
+    window.clearTimeout(previewTimerRef.current)
     if (videoRef.current) {
       clearVideoTracks(videoRef.current)
     }
-    setSubtitleLoading(false)
-    setSubtitleFailed(false)
-    setSubtitleCues(null)
     setUseMseHls(false)
     setIsLiveStream(false)
     setLiveDiagLines(null)
     setCurrentTime(0)
     setDuration(0)
     setBuffered(0)
-    setErrorMessage(null)
+    setPlaybackError(null)
+    setIsBuffering(true)
     setControls(prev => ({
       ...prev,
       visible: true,
       activePanel: 'none',
       selectedAudioIndex: Math.max(0, Math.min(initialAudioIndex, Math.max(0, audios.length - 1))),
-      selectedSubtitleIndex: -1,
-      selectedQuality: initialQuality || availableQualities[0] || null,
-      qualityFocusIndex: 0
+      selectedQuality: initialQuality || availableQualities[0] || null
     }))
-    setPrimaryControlsActive(false)
-    setPrimaryControlFocus('play')
+    setZone('timeline')
+    setRowFocus('play')
+    pointerFocusRef.current = false
     setEpisodesFocus(resolveEpisodesFocus(seasonsSummary, season, episode))
   }, [url, initialAudioIndex, audios.length, initialQuality, availableQualities[0], seasonsSummary, season, episode, clearVideoTracks])
+
+  useEffect(() => {
+    if (videoRef.current) clearVideoTracks(videoRef.current)
+  }, [subs.selection.main, subs.selection.additional, clearVideoTracks])
 
   const flushTime = useCallback((time?: number) => {
     const video = videoRef.current
@@ -337,7 +297,7 @@ export function PlayerScreen({
       return
     }
 
-    setErrorMessage(null)
+    setPlaybackError(null)
     setLiveDiagLines(null)
     lastHlsErrorRef.current = null
     video.removeAttribute('src')
@@ -411,7 +371,10 @@ export function PlayerScreen({
         return
       }
       refreshDiag(true)
-      setErrorMessage(`HLS.js ${data.type || 'ERROR'}: ${data.details || 'fatal'}`)
+      setPlaybackError({
+        kind: 'format',
+        details: `HLS.js ${data.type || 'ERROR'}: ${data.details || 'fatal'}`
+      })
       hls.destroy()
       if (hlsRef.current === hls) hlsRef.current = null
     }
@@ -438,7 +401,7 @@ export function PlayerScreen({
       hls.destroy()
       if (hlsRef.current === hls) hlsRef.current = null
     }
-  }, [url, useMseHls])
+  }, [url, useMseHls, retryCount])
 
   const getRatioFromClientX = useCallback((clientX: number) => {
     const bar = progressBarRef.current
@@ -448,31 +411,39 @@ export function PlayerScreen({
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
   }, [])
 
-  const formatTime = (seconds: number): string => {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
-    const h = Math.floor(seconds / 3600)
-    const m = Math.floor((seconds % 3600) / 60)
-    const s = Math.floor(seconds % 60)
-    if (h > 0) {
-      return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-    }
-    return `${m}:${s.toString().padStart(2, '0')}`
-  }
+  /**
+   * Swap the stream where playback is. Before the previous swap has loaded, the
+   * element reads 0:00, so the position it was heading for counts.
+   */
+  const switchStream = useCallback((nextSrc: string) => {
+    const video = videoRef.current
+    if (!video) return
+    setPlaybackError(null)
+    setIsBuffering(true)
+    reloadStream(nextSrc, resumeAfterReloadRef.current ?? video.currentTime, video.paused)
+  }, [reloadStream])
 
+  const autoHideBlocked = controls.activePanel !== 'none' || (!isPlaying && zone === 'row')
+  const autoHideBlockedRef = useRef(autoHideBlocked)
+  autoHideBlockedRef.current = autoHideBlocked
+
+  const hideControls = useCallback(() => {
+    window.clearTimeout(controlsTimeoutRef.current)
+    setControls(prev => ({ ...prev, visible: false, activePanel: 'none' }))
+    setZone('timeline')
+    pointerFocusRef.current = false
+  }, [])
+
+  /** Show the controls and start the inactivity countdown again. */
   const showControls = useCallback(() => {
     setControls(prev => prev.visible ? prev : { ...prev, visible: true })
-    if (controlsTimeoutRef.current) {
-      clearTimeout(controlsTimeoutRef.current)
-    }
+    window.clearTimeout(controlsTimeoutRef.current)
     controlsTimeoutRef.current = window.setTimeout(() => {
-      if (!isPlaying || isSeekingRef.current) return
-      setControls(prev => {
-        if (prev.activePanel !== 'none') return prev
-        return { ...prev, visible: false, activePanel: 'none' }
-      })
-      setPrimaryControlsActive(false)
-    }, 5000)
-  }, [isPlaying])
+      if (autoHideBlockedRef.current || isSeekingRef.current) return
+      setControls(prev => ({ ...prev, visible: false }))
+      setZone(prev => (prev === 'row' ? 'timeline' : prev))
+    }, CONTROLS_HIDE_MS)
+  }, [])
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current
@@ -485,13 +456,7 @@ export function PlayerScreen({
     showControls()
   }, [showControls])
 
-  const seek = useCallback((delta: number) => {
-    const video = videoRef.current
-    if (!video || !Number.isFinite(video.duration) || !Number.isFinite(video.currentTime)) return
-    video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta))
-    setCurrentTime(video.currentTime)
-    showControls()
-  }, [showControls])
+  const keySeek = useKeySeek(videoRef, url, setCurrentTime)
 
   const seekToClientX = useCallback((clientX: number) => {
     const video = videoRef.current
@@ -572,25 +537,15 @@ export function PlayerScreen({
     callback()
   }, [flushTime])
 
-  const clearAudioApplyTimer = useCallback(() => {
-    if (audioApplyTimerRef.current) {
-      window.clearTimeout(audioApplyTimerRef.current)
-      audioApplyTimerRef.current = 0
-    }
-  }, [])
-
   const applyAudioTrack = useCallback((listIndex: number) => {
     const video = videoRef.current
-    const selected = audios[listIndex]
-    if (itemId > 0 && selected) {
-      saveAudioPreference(itemId, selected)
-    }
     if (!video || listIndex < 0) return
+    setControls(prev => ({ ...prev, selectedAudioIndex: listIndex }))
 
     const currentSrc = video.currentSrc || video.getAttribute('src') || url
     const nextSrc = withHlsAudioIndex(currentSrc, listIndex)
     if (nextSrc !== currentSrc) {
-      reloadStream(nextSrc, video.currentTime, video.paused)
+      switchStream(nextSrc)
       return
     }
 
@@ -603,7 +558,7 @@ export function PlayerScreen({
     for (let i = 0; i < audioTracks.length; i++) {
       audioTracks[i].enabled = i === trackIndex
     }
-  }, [url, reloadStream, audios, itemId])
+  }, [url, switchStream])
 
   // Persist restored preference so the same voice sticks across episodes even if
   // the user never opens the audio panel on this playback.
@@ -613,249 +568,176 @@ export function PlayerScreen({
     if (selected) saveAudioPreference(itemId, selected)
   }, [itemId, initialAudioIndex, audios])
 
-  const flushAudioSelection = useCallback(() => {
-    clearAudioApplyTimer()
-    const pending = pendingAudioIndexRef.current
-    if (pending == null) return
-    pendingAudioIndexRef.current = null
-    applyAudioTrack(pending)
-  }, [clearAudioApplyTimer, applyAudioTrack])
-
-  const selectAudio = useCallback((listIndex: number, options?: { debounce?: boolean }) => {
-    setControls(prev => ({ ...prev, selectedAudioIndex: listIndex }))
-    pendingAudioIndexRef.current = listIndex
-
-    if (!options?.debounce) {
-      clearAudioApplyTimer()
-      pendingAudioIndexRef.current = null
-      applyAudioTrack(listIndex)
-      return
-    }
-
-    clearAudioApplyTimer()
-    audioApplyTimerRef.current = window.setTimeout(() => {
-      audioApplyTimerRef.current = 0
-      const pending = pendingAudioIndexRef.current
-      pendingAudioIndexRef.current = null
-      if (pending != null) applyAudioTrack(pending)
-    }, AUDIO_SELECT_DEBOUNCE_MS)
-  }, [clearAudioApplyTimer, applyAudioTrack])
-
-  useEffect(() => () => clearAudioApplyTimer(), [clearAudioApplyTimer])
-
-  useEffect(() => {
-    if (controls.activePanel === 'none') return
-    const list = panelListRef.current
-    if (!list) return
-    const selector = controls.activePanel === 'quality'
-      ? '.player-panel-item.quality-focused'
-      : '.player-panel-item.selected'
-    const selected = list.querySelector<HTMLElement>(selector)
-    if (!selected) return
-
-    const listRect = list.getBoundingClientRect()
-    const itemRect = selected.getBoundingClientRect()
-    if (itemRect.top < listRect.top) {
-      list.scrollTop += itemRect.top - listRect.top
-    } else if (itemRect.bottom > listRect.bottom) {
-      list.scrollTop += itemRect.bottom - listRect.bottom
-    }
-  }, [controls.activePanel, controls.selectedSubtitleIndex, controls.selectedAudioIndex, controls.qualityFocusIndex, episodesFocus])
-
-  const handleSurfaceClick = useCallback((event: JSX.TargetedMouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null
-    if (!target) return
-    if (target.closest('.player-progress-bar, .player-panel, .player-state-button, .player-episode-button, .player-hints')) {
-      return
-    }
-    if (controls.activePanel !== 'none') {
-      if (controls.activePanel === 'audio') flushAudioSelection()
-      if (controls.activePanel === 'subtitles') flushSubtitleSelectionRef.current()
-      setControls(prev => ({ ...prev, activePanel: 'none' }))
-      return
-    }
-    togglePlay()
-  }, [togglePlay, controls.activePanel, flushAudioSelection])
-
-  const selectQuality = useCallback((quality: string) => {
-    const video = videoRef.current
-    if (!video || !files.length) return
-    if (quality === controls.selectedQuality) {
-      setControls(prev => ({ ...prev, activePanel: 'none' }))
-      return
-    }
-
-    let nextSrc = getStreamUrl(files, quality, streamingType, { preferClassicHls: true })
-    if (!nextSrc) return
-    nextSrc = withHlsAudioIndex(nextSrc, controls.selectedAudioIndex)
-
-    setControls(prev => ({ ...prev, selectedQuality: quality, activePanel: 'none' }))
-    setErrorMessage(null)
-    reloadStream(nextSrc, video.currentTime, video.paused)
-  }, [files, streamingType, controls.selectedQuality, controls.selectedAudioIndex, reloadStream])
-
-  const clearSubtitleApplyTimer = useCallback(() => {
-    if (subtitleApplyTimerRef.current) {
-      window.clearTimeout(subtitleApplyTimerRef.current)
-      subtitleApplyTimerRef.current = 0
-    }
+  const stopPreview = useCallback(() => {
+    window.clearTimeout(previewTimerRef.current)
   }, [])
 
-  const applySubtitleTrack = useCallback(async (index: number) => {
-    const video = videoRef.current
-    if (!video) return
+  useEffect(() => stopPreview, [stopPreview])
 
-    clearVideoTracks(video)
-    setSubtitleCues(null)
+  const commitAudio = (index: number) => {
+    stopPreview()
+    if (index !== controls.selectedAudioIndex) applyAudioTrack(index)
+    if (itemId > 0 && audios[index]) saveAudioPreference(itemId, audios[index])
+    setCommitted(prev => ({ ...prev, audio: index }))
+  }
 
-    const sub = selectableSubs[index]
-    if (!sub?.url) {
-      setSubtitleLoading(false)
+  /** Returns whether this was a new attempt to load a failed file. */
+  const commitSubtitles = (index: number): boolean => {
+    stopPreview()
+    const next = chooseSubtitle(tabBaseRef.current, subtitleSlot, index)
+    const again = subs[subtitleSlot].status === 'failed' && subs.selection[subtitleSlot] === index
+    if (again) subs[subtitleSlot].retry()
+    subs.select(next)
+    subs.save(committed.subtitles, next)
+    setCommitted(prev => ({ ...prev, subtitles: next }))
+    tabBaseRef.current = next
+    return again
+  }
+
+  /** Undo a preview that OK has not confirmed. */
+  const revertPreview = () => {
+    stopPreview()
+    if (controls.activePanel === 'audio' && controls.selectedAudioIndex !== committed.audio) {
+      applyAudioTrack(committed.audio)
+    }
+    if (controls.activePanel === 'subtitles') subs.select(committed.subtitles)
+  }
+
+  const closePanel = () => {
+    setControls(prev => ({ ...prev, activePanel: 'none' }))
+    showControls()
+  }
+
+  const cancelPanel = () => {
+    revertPreview()
+    closePanel()
+  }
+
+  const focusOption = (index: number) => {
+    setOptionFocus(index)
+    stopPreview()
+    const panel = controls.activePanel
+    if (panel !== 'audio' && panel !== 'subtitles') return
+    previewTimerRef.current = window.setTimeout(() => {
+      if (panel === 'audio') applyAudioTrack(index)
+      else subs.select(chooseSubtitle(tabBaseRef.current, subtitleSlot, index))
+    }, PREVIEW_DELAY_MS)
+  }
+
+  /** The pointer only highlights; a click applies. */
+  const hoverOption = (index: number) => {
+    stopPreview()
+    setOptionFocus(index)
+  }
+
+  const showSubtitleTab = (slot: SubtitleSlot) => {
+    if (slot === subtitleSlot || subs.tracks.length < 2) return
+    // The highlighted option of this tab stays on, as if its preview had run.
+    stopPreview()
+    const next = chooseSubtitle(tabBaseRef.current, subtitleSlot, optionFocus)
+    subs.select(next)
+    tabBaseRef.current = next
+    setSubtitleSlot(slot)
+    setOptionFocus(next[slot])
+  }
+
+  const selectQuality = (quality: string) => {
+    if (!files.length) return
+    closePanel()
+    if (quality === controls.selectedQuality && !playbackError) return
+
+    const nextSrc = getStreamUrl(files, quality, streamingType, { preferClassicHls: true })
+    if (!nextSrc) return
+    setControls(prev => ({ ...prev, selectedQuality: quality }))
+    switchStream(withHlsAudioIndex(nextSrc, controls.selectedAudioIndex))
+  }
+
+  const canOpenPanel: Record<Exclude<PlayerPanelId, 'none'>, boolean> = {
+    quality: availableQualities.length > 1,
+    audio: audios.length > 0,
+    subtitles: hasSubtitles,
+    episodes: hasEpisodesPanel
+  }
+
+  /** Opens a panel, or closes it when it is the one already open. */
+  const togglePanel = (panel: Exclude<PlayerPanelId, 'none'>) => {
+    if (!canOpenPanel[panel]) return
+    if (controls.activePanel === panel) {
+      cancelPanel()
       return
     }
-
-    const requestId = ++subtitleRequestRef.current
-    let cues = subtitleCacheRef.current.get(sub.url) || null
-    if (!cues) {
-      setSubtitleLoading(true)
-      cues = await fetchSubtitleCues(sub.url)
-      if (requestId !== subtitleRequestRef.current) return
-      setSubtitleLoading(false)
-      if (cues) subtitleCacheRef.current.set(sub.url, cues)
+    revertPreview()
+    const audioIndex = controls.activePanel === 'audio' ? committed.audio : controls.selectedAudioIndex
+    const selection = controls.activePanel === 'subtitles' ? committed.subtitles : subs.selection
+    setCommitted({ audio: audioIndex, subtitles: selection })
+    tabBaseRef.current = selection
+    if (panel === 'audio') setOptionFocus(audioIndex)
+    if (panel === 'quality') setOptionFocus(Math.max(0, availableQualities.indexOf(controls.selectedQuality || '')))
+    if (panel === 'subtitles') {
+      setSubtitleSlot('main')
+      setOptionFocus(selection.main)
     }
-    setSubtitleFailed(!cues)
-    setSubtitleCues(cues)
-  }, [selectableSubs, clearVideoTracks])
-
-  const flushSubtitleSelection = useCallback(() => {
-    clearSubtitleApplyTimer()
-    const pending = pendingSubtitleIndexRef.current
-    if (pending == null) return
-    pendingSubtitleIndexRef.current = null
-    void applySubtitleTrack(pending)
-  }, [clearSubtitleApplyTimer, applySubtitleTrack])
-  flushSubtitleSelectionRef.current = flushSubtitleSelection
-
-  const selectSubtitle = useCallback((index: number, options?: { debounce?: boolean }) => {
-    setControls(prev => ({ ...prev, selectedSubtitleIndex: index }))
+    if (panel === 'episodes') setEpisodesFocus(resolveEpisodesFocus(seasonsSummary, season, episode))
+    setControls(prev => ({ ...prev, visible: true, activePanel: panel }))
     showControls()
-    pendingSubtitleIndexRef.current = index
-    subtitleRequestRef.current += 1
-    setSubtitleLoading(false)
-    setSubtitleFailed(false)
+  }
 
-    if (!options?.debounce) {
-      clearSubtitleApplyTimer()
-      pendingSubtitleIndexRef.current = null
-      void applySubtitleTrack(index)
-      return
-    }
-
-    clearSubtitleApplyTimer()
-    subtitleApplyTimerRef.current = window.setTimeout(() => {
-      subtitleApplyTimerRef.current = 0
-      const pending = pendingSubtitleIndexRef.current
-      pendingSubtitleIndexRef.current = null
-      if (pending != null) void applySubtitleTrack(pending)
-    }, SUBTITLE_SELECT_DEBOUNCE_MS)
-  }, [applySubtitleTrack, clearSubtitleApplyTimer, showControls])
-
-  useEffect(() => () => clearSubtitleApplyTimer(), [clearSubtitleApplyTimer])
-
-  const openAudioPanel = useCallback(() => {
-    if (audios.length === 0) return
-    if (controls.activePanel === 'subtitles') flushSubtitleSelection()
-    if (controls.activePanel === 'audio') {
-      flushAudioSelection()
-      setControls(prev => ({ ...prev, activePanel: 'none' }))
-    } else {
-      setControls(prev => ({ ...prev, visible: true, activePanel: 'audio' }))
-    }
-    showControls()
-  }, [audios.length, showControls, controls.activePanel, flushAudioSelection, flushSubtitleSelection])
-
-  const openSubtitlesPanel = useCallback(() => {
-    if (!hasSubtitles) return
-    if (controls.activePanel === 'subtitles') {
-      flushSubtitleSelection()
-      setControls(prev => ({ ...prev, activePanel: 'none' }))
-    } else {
-      if (controls.activePanel === 'audio') flushAudioSelection()
-      setControls(prev => ({ ...prev, visible: true, activePanel: 'subtitles' }))
-    }
-    showControls()
-  }, [hasSubtitles, showControls, controls.activePanel, flushSubtitleSelection, flushAudioSelection])
-
-  const openQualityPanel = useCallback(() => {
-    if (availableQualities.length <= 1) return
-    if (controls.activePanel === 'audio') flushAudioSelection()
-    if (controls.activePanel === 'subtitles') flushSubtitleSelection()
-    setControls(prev => ({
-      ...prev,
-      visible: true,
-      activePanel: prev.activePanel === 'quality' ? 'none' : 'quality',
-      qualityFocusIndex: Math.max(0, availableQualities.indexOf(prev.selectedQuality || ''))
-    }))
-    showControls()
-  }, [availableQualities, showControls, controls.activePanel, flushAudioSelection, flushSubtitleSelection])
-
-  const openEpisodesPanel = useCallback(() => {
-    if (!hasEpisodesPanel) return
-    if (controls.activePanel === 'audio') flushAudioSelection()
-    if (controls.activePanel === 'subtitles') flushSubtitleSelection()
-    if (controls.activePanel === 'episodes') {
-      setControls(prev => ({ ...prev, activePanel: 'none' }))
-    } else {
-      setEpisodesFocus(resolveEpisodesFocus(seasonsSummary, season, episode))
-      setControls(prev => ({ ...prev, visible: true, activePanel: 'episodes' }))
-    }
-    showControls()
-  }, [
-    hasEpisodesPanel,
-    showControls,
-    controls.activePanel,
-    flushAudioSelection,
-    flushSubtitleSelection,
-    seasonsSummary,
-    season,
-    episode
-  ])
-
-  const playEpisode = useCallback((seasonNumber: number, episodeNumber: number) => {
-    if (!onPlayEpisode) return
+  const playEpisode = (seasonIndex: number, episodeIndex: number) => {
+    const seasonNumber = seasonsSummary?.[seasonIndex]?.number
+    const episodeNumber = seasonsSummary?.[seasonIndex]?.episodes[episodeIndex]?.number
+    if (!onPlayEpisode || seasonNumber === undefined || episodeNumber === undefined) return
     const alreadyPlaying = episodeNumber === episode && (season == null || seasonNumber === season)
     if (alreadyPlaying) {
-      setControls(prev => ({ ...prev, activePanel: 'none' }))
+      closePanel()
       return
     }
     videoRef.current?.pause()
     flushTime()
     onPlayEpisode(seasonNumber, episodeNumber)
-  }, [onPlayEpisode, season, episode, flushTime])
+  }
 
-  const playSelectedEpisode = useCallback(() => {
-    if (!seasonsSummary) return
-    const seasonSummary = seasonsSummary[episodesFocus.seasonIndex]
-    const episodeSummary = seasonSummary?.episodes[episodesFocus.episodeIndex]
-    if (!seasonSummary || !episodeSummary) return
-    playEpisode(seasonSummary.number, episodeSummary.number)
-  }, [seasonsSummary, episodesFocus, playEpisode])
-
-  const selectEpisodesSeason = useCallback((seasonIndex: number) => {
-    if (!seasonsSummary) return
-    const nextSeason = seasonsSummary[seasonIndex]
-    if (!nextSeason) return
+  const showSeason = (seasonIndex: number) => {
+    const episodeCount = seasonsSummary?.[seasonIndex]?.episodes.length
+    if (episodeCount === undefined) return
     setEpisodesFocus(prev => ({
       seasonIndex,
-      episodeIndex: Math.min(prev.episodeIndex, Math.max(0, nextSeason.episodes.length - 1))
+      episodeIndex: Math.min(prev.episodeIndex, Math.max(0, episodeCount - 1))
     }))
     showControls()
-  }, [seasonsSummary, showControls])
+  }
 
-  const selectEpisodesEpisode = useCallback((episodeIndex: number) => {
-    setEpisodesFocus(prev => ({ ...prev, episodeIndex }))
-    showControls()
-  }, [showControls])
+  const exitPlayer = () => {
+    keySeek.commit()
+    flushTime()
+    onBack()
+  }
+
+  const retryPlayback = () => {
+    setErrorFocus('retry')
+    if (useMseHls) {
+      setPlaybackError(null)
+      setIsBuffering(true)
+      setRetryCount(count => count + 1)
+      return
+    }
+    const video = videoRef.current
+    if (!video) return
+    // The first load may have failed before the saved position was applied.
+    if (startTime > 0 && !startTimeAppliedRef.current && resumeAfterReloadRef.current === null) {
+      resumeAfterReloadRef.current = startTime
+    }
+    startTimeAppliedRef.current = true
+    switchStream(video.getAttribute('src') || url)
+    playVideo(video)
+  }
+
+  const errorActions: PlayerErrorAction[] = canOpenPanel.quality ? ['retry', 'quality', 'back'] : ['retry', 'back']
+
+  const runErrorAction = (action: PlayerErrorAction) => {
+    if (action === 'retry') retryPlayback()
+    else if (action === 'quality') togglePanel('quality')
+    else exitPlayer()
+  }
 
   useEffect(() => {
     const video = videoRef.current
@@ -875,6 +757,8 @@ export function PlayerScreen({
       }
     }
     const handleTimeUpdate = () => {
+      // Swapping the stream reports 0:00 until the position is restored.
+      if (resumeAfterReloadRef.current != null) return
       const displayedSecond = Math.floor(video.currentTime)
       if (displayedSecond !== displayedTimeSecondRef.current) {
         displayedTimeSecondRef.current = displayedSecond
@@ -914,7 +798,7 @@ export function PlayerScreen({
         !useMseHls
       ) {
         mseFallbackTriedRef.current = true
-        setErrorMessage(null)
+        setPlaybackError(null)
         setUseMseHls(true)
         return
       }
@@ -931,7 +815,12 @@ export function PlayerScreen({
         ? ' This live stream format is likely unsupported on this TV (codec/playlist), not a broken app URL.'
         : ''
       const msg = `${errorType} (${error?.code}): ${details}${hint}`
-      setErrorMessage(msg)
+      setIsBuffering(false)
+      setErrorFocus('retry')
+      setPlaybackError({
+        kind: error?.code === 2 ? 'network' : error?.code === 3 || error?.code === 4 ? 'format' : 'unknown',
+        details: msg
+      })
     }
 
     video.addEventListener('play', handlePlay)
@@ -956,329 +845,315 @@ export function PlayerScreen({
   }, [startTime, onTimeUpdate, onPlayNextEpisode, flushTime, url, canUseMseHls, useMseHls])
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.keyCode !== KEY_CODES.DOWN || controls.activePanel !== 'none') {
-        showControls()
-      }
+    const video = videoRef.current
+    if (!video) return
 
-      const mediaKey = e.key
-      if (
-        mediaKey === 'MediaPlayPause' ||
-        mediaKey === 'MediaPlay' ||
-        mediaKey === 'MediaPause' ||
-        e.keyCode === KEY_CODES.PLAY_PAUSE ||
-        e.keyCode === KEY_CODES.PLAY ||
-        e.keyCode === KEY_CODES.PAUSE
-      ) {
-        if (mediaKey === 'MediaPlay' || e.keyCode === KEY_CODES.PLAY) {
-          playVideo(videoRef.current)
-        } else if (mediaKey === 'MediaPause' || e.keyCode === KEY_CODES.PAUSE) {
-          videoRef.current?.pause()
-        } else {
-          togglePlay()
-        }
-        e.preventDefault()
-        return
-      }
+    const handleWaiting = () => setIsBuffering(true)
+    // A stalled download does not matter while there is enough buffered.
+    const handleStalled = () => {
+      if (!video.paused && video.readyState < 3) setIsBuffering(true)
+    }
+    const handleReady = () => setIsBuffering(false)
+    const readyEvents = ['playing', 'canplay', 'seeked', 'ended']
 
-      if (controls.activePanel !== 'none') {
-        if (controls.activePanel === 'quality') {
-          const currentIndex = controls.qualityFocusIndex
-          switch (e.keyCode) {
-            case KEY_CODES.UP:
-              setControls(prev => ({ ...prev, qualityFocusIndex: Math.max(0, prev.qualityFocusIndex - 1) }))
-              e.preventDefault()
-              break
-            case KEY_CODES.DOWN:
-              setControls(prev => ({
-                ...prev,
-                qualityFocusIndex: Math.min(availableQualities.length - 1, prev.qualityFocusIndex + 1)
-              }))
-              e.preventDefault()
-              break
-            case KEY_CODES.ENTER:
-              if (availableQualities[currentIndex]) selectQuality(availableQualities[currentIndex])
-              e.preventDefault()
-              break
-            case KEY_CODES.BACK:
-            case KEY_CODES.RED:
-              setControls(prev => ({ ...prev, activePanel: 'none' }))
-              e.preventDefault()
-              break
-            case KEY_CODES.GREEN:
-              openAudioPanel()
-              e.preventDefault()
-              break
-            case KEY_CODES.YELLOW:
-              openSubtitlesPanel()
-              e.preventDefault()
-              break
-            case KEY_CODES.BLUE:
-              openEpisodesPanel()
-              e.preventDefault()
-              break
-          }
-          return
-        }
+    video.addEventListener('waiting', handleWaiting)
+    video.addEventListener('stalled', handleStalled)
+    readyEvents.forEach(name => video.addEventListener(name, handleReady))
+    return () => {
+      video.removeEventListener('waiting', handleWaiting)
+      video.removeEventListener('stalled', handleStalled)
+      readyEvents.forEach(name => video.removeEventListener(name, handleReady))
+    }
+  }, [])
 
-        if (controls.activePanel === 'episodes') {
-          const seasonCount = seasonsSummary?.length || 0
-          const episodeCount = seasonsSummary?.[episodesFocus.seasonIndex]?.episodes.length || 0
-          switch (e.keyCode) {
-            case KEY_CODES.UP:
-              if (episodesFocus.episodeIndex > 0) {
-                selectEpisodesEpisode(episodesFocus.episodeIndex - 1)
-              }
-              e.preventDefault()
-              break
-            case KEY_CODES.DOWN:
-              if (episodesFocus.episodeIndex < episodeCount - 1) {
-                selectEpisodesEpisode(episodesFocus.episodeIndex + 1)
-              }
-              e.preventDefault()
-              break
-            case KEY_CODES.LEFT:
-              if (episodesFocus.seasonIndex > 0) {
-                selectEpisodesSeason(episodesFocus.seasonIndex - 1)
-              }
-              e.preventDefault()
-              break
-            case KEY_CODES.RIGHT:
-              if (episodesFocus.seasonIndex < seasonCount - 1) {
-                selectEpisodesSeason(episodesFocus.seasonIndex + 1)
-              }
-              e.preventDefault()
-              break
-            case KEY_CODES.ENTER:
-              playSelectedEpisode()
-              e.preventDefault()
-              break
-            case KEY_CODES.BACK:
-            case KEY_CODES.BLUE:
-              setControls(prev => ({ ...prev, activePanel: 'none' }))
-              e.preventDefault()
-              break
-            case KEY_CODES.RED:
-              openQualityPanel()
-              e.preventDefault()
-              break
-            case KEY_CODES.GREEN:
-              openAudioPanel()
-              e.preventDefault()
-              break
-            case KEY_CODES.YELLOW:
-              openSubtitlesPanel()
-              e.preventDefault()
-              break
-          }
-          return
-        }
+  const remaining = duration - currentTime
+  const offerVisible = Boolean(nextEpisode && onPlayNextEpisode)
+    && !playbackError && duration > 0 && remaining > 0 && remaining <= NEXT_EPISODE_OFFER_S
+  const focusZone: FocusZone = zone === 'offer' && !offerVisible ? 'timeline' : zone
 
-        const items = controls.activePanel === 'audio' ? audios : selectableSubs
-        const currentIndex = controls.activePanel === 'audio'
-          ? controls.selectedAudioIndex
-          : controls.selectedSubtitleIndex
+  const audioValue = (audio: Audio | undefined) => (
+    audio ? audio.type?.title || getAudioTrackBaseName(audio) : undefined
+  )
+  const subtitleValue = [subs.selection.main, subs.selection.additional]
+    .filter(index => index >= 0)
+    .map(index => subs.labels[index])
+    .join(' + ') || t.subtitlesOff
+  const currentVersion = versionsPanel
+    ? seasonsSummary?.[0]?.episodes.find(summary => summary.number === episode)
+    : undefined
 
-        switch (e.keyCode) {
-          case KEY_CODES.UP:
-            if (controls.activePanel === 'audio' && currentIndex > 0) {
-              selectAudio(currentIndex - 1, { debounce: true })
-            } else if (controls.activePanel === 'subtitles' && currentIndex > -1) {
-              selectSubtitle(currentIndex - 1, { debounce: true })
-            }
-            e.preventDefault()
-            break
-          case KEY_CODES.DOWN:
-            if (controls.activePanel === 'audio' && currentIndex < items.length - 1) {
-              selectAudio(currentIndex + 1, { debounce: true })
-            } else if (controls.activePanel === 'subtitles' && currentIndex < items.length - 1) {
-              selectSubtitle(currentIndex + 1, { debounce: true })
-            }
-            e.preventDefault()
-            break
-          case KEY_CODES.ENTER:
-          case KEY_CODES.BACK:
-            if (controls.activePanel === 'audio') flushAudioSelection()
-            if (controls.activePanel === 'subtitles') flushSubtitleSelection()
-            setControls(prev => ({ ...prev, activePanel: 'none' }))
-            e.preventDefault()
-            break
-          case KEY_CODES.RED:
-            if (controls.activePanel === 'audio') flushAudioSelection()
-            if (controls.activePanel === 'subtitles') flushSubtitleSelection()
-            openQualityPanel()
-            e.preventDefault()
-            break
-          case KEY_CODES.GREEN:
-            if (controls.activePanel === 'audio') {
-              flushAudioSelection()
-              setControls(prev => ({ ...prev, activePanel: 'none' }))
-            } else {
-              if (controls.activePanel === 'subtitles') flushSubtitleSelection()
-              openAudioPanel()
-            }
-            e.preventDefault()
-            break
-          case KEY_CODES.YELLOW:
-            if (controls.activePanel === 'audio') flushAudioSelection()
-            if (controls.activePanel === 'subtitles') {
-              flushSubtitleSelection()
-              setControls(prev => ({ ...prev, activePanel: 'none' }))
-            } else {
-              openSubtitlesPanel()
-            }
-            e.preventDefault()
-            break
-          case KEY_CODES.BLUE:
-            if (controls.activePanel === 'audio') flushAudioSelection()
-            if (controls.activePanel === 'subtitles') flushSubtitleSelection()
-            openEpisodesPanel()
-            e.preventDefault()
-            break
-        }
-        return
-      }
+  const rowControls: PlayerControl[] = []
+  if (previousEpisode && onPlayPreviousEpisode) {
+    rowControls.push({ id: 'previous', label: `${t.previousEpisode} S${previousEpisode.season}E${previousEpisode.episode}` })
+  }
+  rowControls.push({ id: 'play', label: isPlaying ? t.playerPause : t.playerPlay })
+  if (nextEpisode && onPlayNextEpisode) {
+    rowControls.push({ id: 'next', label: `${t.nextEpisode} S${nextEpisode.season}E${nextEpisode.episode}` })
+  }
+  if (canOpenPanel.quality) {
+    rowControls.push({ id: 'quality', label: t.playerQuality, value: controls.selectedQuality || undefined })
+  }
+  if (canOpenPanel.audio) {
+    rowControls.push({ id: 'audio', label: t.audio, value: audioValue(audios[controls.selectedAudioIndex]) })
+  }
+  if (canOpenPanel.subtitles) rowControls.push({ id: 'subtitles', label: t.subtitles, value: subtitleValue })
+  if (canOpenPanel.episodes) {
+    rowControls.push({
+      id: 'episodes',
+      label: versionsPanel ? t.videoVersions : t.episodes,
+      value: versionsPanel
+        ? currentVersion && (currentVersion.title || String(currentVersion.number))
+        : season != null && episode != null ? `S${season}E${episode}` : undefined
+    })
+  }
 
-      if (primaryControlsActive) {
-        const availableControls: PrimaryControl[] = [
-          ...(onPlayPreviousEpisode ? ['previous' as const] : []),
-          'play',
-          ...(onPlayNextEpisode ? ['next' as const] : [])
-        ]
-        const currentIndex = Math.max(0, availableControls.indexOf(primaryControlFocus))
+  const runControl = (id: PlayerControlId) => {
+    if (id === 'previous') playAdjacentEpisode(onPlayPreviousEpisode)
+    else if (id === 'next') playAdjacentEpisode(onPlayNextEpisode)
+    else if (id === 'play') togglePlay()
+    else togglePanel(id)
+  }
 
-        if (e.keyCode === KEY_CODES.LEFT) {
-          setPrimaryControlFocus(availableControls[Math.max(0, currentIndex - 1)])
-          e.preventDefault()
-          return
-        }
-        if (e.keyCode === KEY_CODES.RIGHT) {
-          setPrimaryControlFocus(availableControls[Math.min(availableControls.length - 1, currentIndex + 1)])
-          e.preventDefault()
-          return
-        }
-        if (e.keyCode === KEY_CODES.ENTER) {
-          if (primaryControlFocus === 'previous') playAdjacentEpisode(onPlayPreviousEpisode)
-          else if (primaryControlFocus === 'next') playAdjacentEpisode(onPlayNextEpisode)
-          else togglePlay()
-          e.preventDefault()
-          return
-        }
-        if (e.keyCode === KEY_CODES.UP) {
-          setPrimaryControlsActive(false)
-          e.preventDefault()
-          return
-        }
-        if (e.keyCode === KEY_CODES.DOWN) {
-          if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
-          setPrimaryControlsActive(false)
-          setControls(prev => ({ ...prev, visible: false, activePanel: 'none' }))
-          e.preventDefault()
-          return
-        }
-      }
+  const subtitleOptions = [-1]
+  subs.tracks.forEach((_, index) => {
+    if (subtitleSlot === 'main' || index !== subs.selection.main) subtitleOptions.push(index)
+  })
 
-      switch (e.keyCode) {
-        case KEY_CODES.ENTER:
-        case 32:
-          togglePlay()
-          e.preventDefault()
-          break
-        case KEY_CODES.LEFT:
-        case KEY_CODES.REWIND:
-          seek(-10)
-          e.preventDefault()
-          break
-        case KEY_CODES.RIGHT:
-        case KEY_CODES.FAST_FORWARD:
-          seek(10)
-          e.preventDefault()
-          break
-        case KEY_CODES.UP:
-          showControls()
-          e.preventDefault()
-          break
-        case KEY_CODES.DOWN:
-          if (controls.visible && (onPlayPreviousEpisode || onPlayNextEpisode)) {
-            setPrimaryControlsActive(true)
-            setPrimaryControlFocus('play')
-            showControls()
-          } else {
-            if (controlsTimeoutRef.current) {
-              clearTimeout(controlsTimeoutRef.current)
-            }
-            setControls(prev => ({ ...prev, visible: false, activePanel: 'none' }))
-          }
-          e.preventDefault()
-          break
-        case KEY_CODES.BACK:
-          flushTime()
-          onBack()
-          e.preventDefault()
-          break
-        case KEY_CODES.RED:
-          openQualityPanel()
-          e.preventDefault()
-          break
-        case KEY_CODES.GREEN:
-          openAudioPanel()
-          e.preventDefault()
-          break
-        case KEY_CODES.YELLOW:
-          openSubtitlesPanel()
-          e.preventDefault()
-          break
-        case KEY_CODES.BLUE:
-          if (hasEpisodesPanel) {
-            openEpisodesPanel()
-            e.preventDefault()
-          }
-          break
-      }
+  const subtitleNote = (track: number): string => {
+    if (track < 0) return ''
+    const status = track === subs.selection.main
+      ? subs.main.status
+      : track === subs.selection.additional ? subs.additional.status : 'off'
+    if (status === 'loading') return t.loading
+    if (status !== 'failed') return ''
+    return track === subs.selection[subtitleSlot] ? `${t.subtitlesFailed}, ${t.subtitlesRetry}` : t.subtitlesFailed
+  }
+
+  const handleColorKey = (keyCode: number): boolean => {
+    switch (keyCode) {
+      case KEY_CODES.RED: togglePanel('quality'); return true
+      case KEY_CODES.GREEN: togglePanel('audio'); return true
+      case KEY_CODES.YELLOW: togglePanel('subtitles'); return true
+      case KEY_CODES.BLUE: togglePanel('episodes'); return true
+      default: return false
+    }
+  }
+
+  const handleEpisodesKey = (keyCode: number) => {
+    const { seasonIndex, episodeIndex } = episodesFocus
+    const episodeCount = seasonsSummary?.[seasonIndex]?.episodes.length || 0
+    switch (keyCode) {
+      case KEY_CODES.UP:
+        if (episodeIndex > 0) setEpisodesFocus({ seasonIndex, episodeIndex: episodeIndex - 1 })
+        break
+      case KEY_CODES.DOWN:
+        if (episodeIndex < episodeCount - 1) setEpisodesFocus({ seasonIndex, episodeIndex: episodeIndex + 1 })
+        break
+      case KEY_CODES.LEFT:
+        showSeason(seasonIndex - 1)
+        break
+      case KEY_CODES.RIGHT:
+        showSeason(seasonIndex + 1)
+        break
+      case KEY_CODES.ENTER:
+        playEpisode(seasonIndex, episodeIndex)
+        break
+    }
+  }
+
+  const handlePanelKey = (keyCode: number) => {
+    const panel = controls.activePanel
+    if (keyCode === KEY_CODES.BACK) {
+      cancelPanel()
+      return
+    }
+    if (panel === 'episodes') {
+      handleEpisodesKey(keyCode)
+      return
     }
 
+    const options = panel === 'subtitles'
+      ? subtitleOptions
+      : (panel === 'audio' ? audios : availableQualities).map((_, index) => index)
+    const position = options.indexOf(optionFocus)
+    switch (keyCode) {
+      case KEY_CODES.UP:
+        if (position > 0) focusOption(options[position - 1])
+        break
+      case KEY_CODES.DOWN:
+        if (position < options.length - 1) focusOption(options[position + 1])
+        break
+      case KEY_CODES.LEFT:
+        if (panel === 'subtitles') showSubtitleTab('main')
+        break
+      case KEY_CODES.RIGHT:
+        if (panel === 'subtitles') showSubtitleTab('additional')
+        break
+      case KEY_CODES.ENTER:
+        if (panel === 'quality') {
+          selectQuality(availableQualities[optionFocus])
+        } else if (panel === 'audio') {
+          commitAudio(optionFocus)
+          closePanel()
+        } else {
+          // A new attempt stays open to show how it goes.
+          const again = commitSubtitles(optionFocus)
+          if (!again) closePanel()
+        }
+        break
+    }
+  }
+
+  const handleErrorKey = (keyCode: number) => {
+    const position = Math.max(0, errorActions.indexOf(errorFocus))
+    switch (keyCode) {
+      case KEY_CODES.LEFT:
+        setErrorFocus(errorActions[Math.max(0, position - 1)])
+        break
+      case KEY_CODES.RIGHT:
+        setErrorFocus(errorActions[Math.min(errorActions.length - 1, position + 1)])
+        break
+      case KEY_CODES.ENTER:
+        runErrorAction(errorActions[position])
+        break
+      case KEY_CODES.BACK:
+        exitPlayer()
+        break
+    }
+  }
+
+  /** Arrows and OK of the control row and the offer; false leaves the key to the timeline. */
+  const handleFocusedKey = (keyCode: number): boolean => {
+    if (focusZone === 'offer') {
+      if (keyCode === KEY_CODES.ENTER) {
+        playAdjacentEpisode(onPlayNextEpisode)
+        return true
+      }
+      if (keyCode === KEY_CODES.UP) return true
+      if (keyCode === KEY_CODES.DOWN || keyCode === KEY_CODES.LEFT || keyCode === KEY_CODES.RIGHT) setZone('timeline')
+      return keyCode === KEY_CODES.DOWN
+    }
+    if (focusZone !== 'row') return false
+
+    const position = Math.max(0, rowControls.findIndex(control => control.id === rowFocus))
+    switch (keyCode) {
+      case KEY_CODES.LEFT:
+        setRowFocus(rowControls[Math.max(0, position - 1)].id)
+        return true
+      case KEY_CODES.RIGHT:
+        setRowFocus(rowControls[Math.min(rowControls.length - 1, position + 1)].id)
+        return true
+      case KEY_CODES.UP:
+        setZone('timeline')
+        return true
+      case KEY_CODES.DOWN:
+        hideControls()
+        return true
+      case KEY_CODES.ENTER:
+        runControl(rowControls[position].id)
+        return true
+    }
+    return false
+  }
+
+  const handleTimelineKey = (keyCode: number): boolean => {
+    switch (keyCode) {
+      case KEY_CODES.ENTER:
+      case 32:
+        keySeek.commit()
+        togglePlay()
+        return true
+      case KEY_CODES.LEFT:
+      case KEY_CODES.REWIND:
+        keySeek.press(-1)
+        return true
+      case KEY_CODES.RIGHT:
+      case KEY_CODES.FAST_FORWARD:
+        keySeek.press(1)
+        return true
+      case KEY_CODES.UP:
+        if (offerVisible) setZone('offer')
+        return true
+      case KEY_CODES.DOWN:
+        setZone('row')
+        setRowFocus('play')
+        return true
+    }
+    return handleColorKey(keyCode)
+  }
+
+  /** Returns whether the player used the key. */
+  const handleKey = (event: KeyboardEvent): boolean => {
+    const { keyCode, key } = event
+    const isOk = keyCode === KEY_CODES.ENTER
+    const isBack = keyCode === KEY_CODES.BACK
+    // One press, one action: OK held since the previous screen must not pause the film.
+    if (event.repeat && (isOk || isBack)) return true
+
+    setHoverPreview(null)
+    if (keyCode === KEY_CODES.STOP || key === 'MediaStop') {
+      exitPlayer()
+      return true
+    }
+
+    if (playbackError && controls.activePanel === 'none') {
+      if (handleColorKey(keyCode)) return true
+      handleErrorKey(keyCode)
+      return true
+    }
+
+    const isPlay = key === 'MediaPlay' || keyCode === KEY_CODES.PLAY
+    const isPause = key === 'MediaPause' || keyCode === KEY_CODES.PAUSE
+    if (isPlay || isPause || key === 'MediaPlayPause' || keyCode === KEY_CODES.PLAY_PAUSE) {
+      if (isPlay) playVideo(videoRef.current)
+      else if (isPause) videoRef.current?.pause()
+      else togglePlay()
+      showControls()
+      return true
+    }
+
+    if (controls.activePanel !== 'none') {
+      showControls()
+      if (!handleColorKey(keyCode)) handlePanelKey(keyCode)
+      return true
+    }
+
+    if (isBack) {
+      if (focusZone === 'timeline') exitPlayer()
+      else hideControls()
+      return true
+    }
+
+    showControls()
+    // The pointer is gone once keys are used: they start from the timeline, not from a hovered button.
+    const hovered = pointerFocusRef.current
+    pointerFocusRef.current = false
+    if (hovered) setZone('timeline')
+    if (!hovered && handleFocusedKey(keyCode)) return true
+    return handleTimelineKey(keyCode)
+  }
+
+  const handleKeyRef = useRef(handleKey)
+  handleKeyRef.current = handleKey
+  const releaseSeek = keySeek.release
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (handleKeyRef.current(event)) event.preventDefault()
+    }
     document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [
-    controls,
-    audios,
-    selectableSubs,
-    availableQualities,
-    togglePlay,
-    seek,
-    selectAudio,
-    flushAudioSelection,
-    flushSubtitleSelection,
-    selectSubtitle,
-    selectQuality,
-    showControls,
-    onBack,
-    flushTime,
-    openAudioPanel,
-    openSubtitlesPanel,
-    openQualityPanel,
-    openEpisodesPanel,
-    playSelectedEpisode,
-    selectEpisodesSeason,
-    selectEpisodesEpisode,
-    seasonsSummary,
-    episodesFocus,
-    hasEpisodesPanel,
-    primaryControlsActive,
-    primaryControlFocus,
-    onPlayPreviousEpisode,
-    onPlayNextEpisode,
-    playAdjacentEpisode
-  ])
+    document.addEventListener('keyup', releaseSeek)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('keyup', releaseSeek)
+    }
+  }, [releaseSeek])
 
   useEffect(() => {
     showControls()
-    return () => {
-      if (controlsTimeoutRef.current) {
-        clearTimeout(controlsTimeoutRef.current)
-      }
-    }
-  }, [showControls])
+  }, [showControls, isPlaying])
+
+  useEffect(() => () => window.clearTimeout(controlsTimeoutRef.current), [])
 
   useEffect(() => {
     return () => {
@@ -1286,11 +1161,39 @@ export function PlayerScreen({
     }
   }, [flushTime])
 
-  const progress = duration > 0 ? (currentTime / duration) * 100 : 0
+  const handleMouseMove = (event: JSX.TargetedMouseEvent<HTMLDivElement>) => {
+    // Chromium repeats the last move of a resting pointer when the page under it changes.
+    const last = pointerPositionRef.current
+    if (last && last.x === event.screenX && last.y === event.screenY) return
+    pointerPositionRef.current = { x: event.screenX, y: event.screenY }
+    showControls()
+  }
+
+  const handleSurfaceClick = () => {
+    if (controls.activePanel !== 'none') cancelPanel()
+    else togglePlay()
+  }
+
+  const hoverZone = (next: FocusZone) => {
+    pointerFocusRef.current = true
+    setZone(next)
+  }
+
+  const leaveZone = () => {
+    if (!pointerFocusRef.current) return
+    pointerFocusRef.current = false
+    setZone('timeline')
+  }
+
+  const panelOpen = controls.activePanel !== 'none'
+  const errorShown = playbackError !== null && !panelOpen
+  const shownTime = keySeek.target ?? currentTime
+  const progress = duration > 0 ? (shownTime / duration) * 100 : 0
   const bufferedProgress = duration > 0 ? (buffered / duration) * 100 : 0
+  const timePreview = keySeek.target !== null ? { percent: progress, time: keySeek.target } : hoverPreview
 
   return (
-    <div class="player-screen" onMouseMove={showControls} onClick={handleSurfaceClick}>
+    <div class="player-screen" onMouseMove={handleMouseMove} onClick={handleSurfaceClick}>
       <video
         ref={videoRef}
         class="player-video"
@@ -1299,19 +1202,35 @@ export function PlayerScreen({
         preload="metadata"
       />
 
-      {subtitleCues && (
-        <SubtitleOverlay videoRef={videoRef} cues={subtitleCues} raised={controls.visible} />
+      {(subs.main.cues || subs.additional.cues) && (
+        <SubtitleOverlay
+          videoRef={videoRef}
+          main={subs.main.cues}
+          additional={subs.additional.cues}
+          mainOn={subs.main.status === 'ready' || subs.main.status === 'loading'}
+          raised={controls.visible}
+          besidePanel={panelOpen}
+        />
       )}
 
-      {errorMessage && (
-        <div class="player-error">
-          <div class="player-error-title">Playback Error</div>
-          <div class="player-error-message">{errorMessage}</div>
-          <div class="player-error-url">{url.substring(0, 80)}...</div>
+      {isBuffering && !playbackError && !liveDiagLines && (
+        <div class="player-buffering" role="status" aria-label={t.loading}>
+          <div class="spinner" />
         </div>
       )}
 
-      {!errorMessage && liveDiagLines && (
+      {playbackError && errorShown && (
+        <PlayerError
+          error={playbackError}
+          url={videoRef.current?.currentSrc || url}
+          actions={errorActions}
+          focused={errorFocus}
+          onHover={setErrorFocus}
+          onActivate={runErrorAction}
+        />
+      )}
+
+      {!playbackError && liveDiagLines && (
         <div class="player-diag" role="status">
           <div class="player-diag-title">Live stream diagnostics</div>
           <ul class="player-diag-list">
@@ -1322,21 +1241,22 @@ export function PlayerScreen({
         </div>
       )}
 
-      {controls.visible && (
+      {controls.visible && !errorShown && (
         <div class="player-overlay">
           <div class="player-top">
             <h1 class="player-title">{title}</h1>
           </div>
 
           <div class="player-bottom">
-            <div class="player-progress-container">
+            <div class={`player-progress-container ${focusZone === 'timeline' && !panelOpen ? 'focused' : ''}`}>
+              <span class="player-time">{formatTime(shownTime)}</span>
               <div
                 ref={progressBarRef}
                 class="player-progress-bar"
                 role="slider"
                 aria-valuemin={0}
                 aria-valuemax={Math.floor(duration) || 0}
-                aria-valuenow={Math.floor(currentTime)}
+                aria-valuenow={Math.floor(shownTime)}
                 onPointerDown={handleProgressPointerDown}
                 onClick={handleProgressClick}
                 onMouseMove={handleProgressMouseMove}
@@ -1345,305 +1265,104 @@ export function PlayerScreen({
                 <div class="player-progress-buffered" style={{ width: `${bufferedProgress}%` }} />
                 <div class="player-progress-current" style={{ width: `${progress}%` }} />
                 <div class="player-progress-thumb" style={{ left: `${progress}%` }} />
-                {hoverPreview && (
-                  <div
-                    class="player-progress-preview"
-                    style={{ left: `${hoverPreview.percent}%` }}
-                  >
-                    {formatTime(hoverPreview.time)}
+                {timePreview && (
+                  <div class="player-progress-preview" style={{ left: `${timePreview.percent}%` }}>
+                    {formatTime(timePreview.time)}
                   </div>
                 )}
               </div>
-              <div class="player-time">
-                <span>{formatTime(currentTime)}</span>
-                <span>{isLiveStream ? 'LIVE' : formatTime(duration)}</span>
-              </div>
+              <span class="player-time player-time-total">{isLiveStream ? 'LIVE' : formatTime(duration)}</span>
             </div>
 
-            <div class="player-controls-row">
-              <div class="player-episode-controls">
-                {previousEpisode && onPlayPreviousEpisode && (
-                  <button
-                    type="button"
-                    class={`player-episode-button ${primaryControlsActive && primaryControlFocus === 'previous' ? 'focused' : ''}`}
-                    aria-label={`${t.previousEpisode} S${previousEpisode.season}E${previousEpisode.episode}`}
-                    onMouseEnter={() => {
-                      setPrimaryControlsActive(true)
-                      setPrimaryControlFocus('previous')
-                    }}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      playAdjacentEpisode(onPlayPreviousEpisode)
-                    }}
-                  >
-                    <span class="player-episode-skip-icon player-episode-skip-icon-previous" aria-hidden="true" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  class={`player-state-button ${primaryControlsActive && primaryControlFocus === 'play' ? 'focused' : ''}`}
-                  onMouseEnter={() => {
-                    setPrimaryControlsActive(true)
-                    setPrimaryControlFocus('play')
-                  }}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    togglePlay()
-                  }}
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isPlaying ? <span class="icon-pause" /> : <span class="icon-play" />}
-                </button>
-                {nextEpisode && onPlayNextEpisode && (
-                  <button
-                    type="button"
-                    class={`player-episode-button ${primaryControlsActive && primaryControlFocus === 'next' ? 'focused' : ''}`}
-                    aria-label={`${t.nextEpisode} S${nextEpisode.season}E${nextEpisode.episode}`}
-                    onMouseEnter={() => {
-                      setPrimaryControlsActive(true)
-                      setPrimaryControlFocus('next')
-                    }}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      playAdjacentEpisode(onPlayNextEpisode)
-                    }}
-                  >
-                    <span class="player-episode-skip-icon player-episode-skip-icon-next" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-              <div class="player-hints">
-                {availableQualities.length > 1 && (
-                  <button
-                    type="button"
-                    class="player-hint player-hint-quality"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      openQualityPanel()
-                    }}
-                  >
-                    <RemoteKeyDots count={1} />
-                    <IconQuality />
-                    <span class="player-hint-label">{controls.selectedQuality || t.quality}</span>
-                  </button>
-                )}
-                {audios.length > 0 && (
-                  <button
-                    type="button"
-                    class="player-hint player-hint-audio"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      openAudioPanel()
-                    }}
-                  >
-                    <RemoteKeyDots count={2} />
-                    <IconAudio />
-                    <span class="player-hint-label">{t.audio}</span>
-                  </button>
-                )}
-                {hasSubtitles && (
-                  <button
-                    type="button"
-                    class="player-hint player-hint-subtitles"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      openSubtitlesPanel()
-                    }}
-                  >
-                    <RemoteKeyDots count={3} />
-                    <IconSubtitles />
-                    <span class="player-hint-label">{t.subtitles}</span>
-                  </button>
-                )}
-                {hasEpisodesPanel && (
-                  <button
-                    type="button"
-                    class="player-hint player-hint-episodes"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      openEpisodesPanel()
-                    }}
-                  >
-                    <RemoteKeyDots count={4} />
-                    <IconEpisodes />
-                    <span class="player-hint-label">{versionsPanel ? t.videoVersions : t.episodes}</span>
-                  </button>
-                )}
-              </div>
-            </div>
+            <PlayerControls
+              controls={rowControls}
+              focused={focusZone === 'row' && !panelOpen ? rowFocus : null}
+              opened={panelOpen ? controls.activePanel as PlayerControlId : null}
+              isPlaying={isPlaying}
+              onHover={(id) => {
+                if (panelOpen) return
+                setRowFocus(id)
+                hoverZone('row')
+              }}
+              onLeave={leaveZone}
+              onActivate={runControl}
+            />
           </div>
 
           {controls.activePanel === 'audio' && (
-            <div class="player-panel" onClick={(event) => event.stopPropagation()}>
-              <h2 class="player-panel-title">{t.audio}</h2>
-              <div class="player-panel-list" ref={panelListRef}>
-                {audios.map((audio, idx) => (
-                  <button
-                    type="button"
-                    key={audio.id}
-                    class={`player-panel-item ${idx === controls.selectedAudioIndex ? 'selected' : ''}`}
-                    onMouseEnter={() => showControls()}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      selectAudio(idx)
-                    }}
-                  >
-                    {getAudioTrackName(audio)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {controls.activePanel === 'subtitles' && (
-            <div class="player-panel" onClick={(event) => event.stopPropagation()}>
-              <h2 class="player-panel-title">{t.subtitles}</h2>
-              <div class="player-panel-list" ref={panelListRef}>
-                <button
-                  type="button"
-                  class={`player-panel-item ${controls.selectedSubtitleIndex === -1 ? 'selected' : ''}`}
-                  onMouseEnter={() => showControls()}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    selectSubtitle(-1)
-                  }}
-                >
-                  {t.subtitlesOff}
-                </button>
-                {selectableSubs.map((sub, idx) => (
-                  <button
-                    type="button"
-                    key={`${sub.lang}-${sub.url}-${idx}`}
-                    class={`player-panel-item ${idx === controls.selectedSubtitleIndex ? 'selected' : ''}`}
-                    onMouseEnter={() => showControls()}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      selectSubtitle(idx)
-                    }}
-                  >
-                    {subtitleLanguageLabel(sub.lang, sub.forced)}
-                    {subtitleLoading && idx === controls.selectedSubtitleIndex ? ` (${t.loading})` : ''}
-                    {subtitleFailed && idx === controls.selectedSubtitleIndex ? ` (${t.subtitlesFailed})` : ''}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ChoicePanel
+              title={t.audio}
+              options={audios.map(getAudioTrackName)}
+              focusedIndex={optionFocus}
+              checkedIndex={committed.audio}
+              onHover={hoverOption}
+              onSelect={(index) => {
+                setOptionFocus(index)
+                commitAudio(index)
+              }}
+            />
           )}
 
           {controls.activePanel === 'quality' && (
-            <div class="player-panel" onClick={(event) => event.stopPropagation()}>
-              <h2 class="player-panel-title">{t.quality}</h2>
-              <div class="player-panel-list" ref={panelListRef}>
-                {availableQualities.map((q, index) => (
-                  <button
-                    type="button"
-                    key={q}
-                    class={`player-panel-item ${q === controls.selectedQuality ? 'selected' : ''} ${index === controls.qualityFocusIndex ? 'quality-focused' : ''}`}
-                    aria-pressed={q === controls.selectedQuality}
-                    onMouseEnter={() => showControls()}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      selectQuality(q)
-                    }}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ChoicePanel
+              title={t.quality}
+              options={availableQualities}
+              focusedIndex={optionFocus}
+              checkedIndex={availableQualities.indexOf(controls.selectedQuality || '')}
+              onHover={hoverOption}
+              onSelect={(index) => selectQuality(availableQualities[index])}
+            />
+          )}
+
+          {controls.activePanel === 'subtitles' && (
+            <SubtitlesPanel
+              labels={subs.labels}
+              slot={subtitleSlot}
+              hasTabs={subs.tracks.length > 1}
+              options={subtitleOptions}
+              focusedTrack={optionFocus}
+              checkedTrack={committed.subtitles[subtitleSlot]}
+              noteFor={subtitleNote}
+              onSlot={showSubtitleTab}
+              onHover={hoverOption}
+              onSelect={(index) => {
+                setOptionFocus(index)
+                commitSubtitles(index)
+              }}
+            />
           )}
 
           {controls.activePanel === 'episodes' && seasonsSummary && (
-            <div class="player-panel player-panel-episodes" onClick={(event) => event.stopPropagation()}>
-              <h2 class="player-panel-title">{versionsPanel ? t.videoVersions : t.episodes}</h2>
-              {seasonsSummary.length > 1 && (
-                <div class="player-episodes-seasons">
-                  {seasonsSummary.map((seasonSummary, idx) => (
-                    <button
-                      type="button"
-                      key={seasonSummary.number}
-                      class={`player-episodes-season-chip ${idx === episodesFocus.seasonIndex ? 'selected' : ''}`}
-                      onMouseEnter={() => showControls()}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        selectEpisodesSeason(idx)
-                      }}
-                    >
-                      {t.season} {seasonSummary.number}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div class="player-panel-list" ref={panelListRef}>
-                {(seasonsSummary[episodesFocus.seasonIndex]?.episodes || []).map((episodeSummary, idx) => {
-                  const isCurrent = (
-                    episodeSummary.number === episode
-                    && (season == null || seasonsSummary[episodesFocus.seasonIndex]?.number === season)
-                  )
-                  const isSelected = idx === episodesFocus.episodeIndex
-                  const watchedTime = episodeSummary.watching?.time
-                  const progressPercent = (
-                    episodeSummary.duration
-                    && watchedTime
-                    && episodeSummary.duration > 0
-                  )
-                    ? Math.min(100, (watchedTime / episodeSummary.duration) * 100)
-                    : 0
-                  const showProgress = Boolean(
-                    episodeSummary.duration
-                    && watchedTime
-                    && watchedTime > 0
-                    && episodeSummary.watched !== 1
-                    && episodeSummary.watching?.status !== 1
-                  )
-
-                  return (
-                    <button
-                      type="button"
-                      key={episodeSummary.number}
-                      class={`player-panel-item player-episode-item ${isSelected ? 'selected' : ''} ${isCurrent ? 'current' : ''}`}
-                      onMouseEnter={() => {
-                        selectEpisodesEpisode(idx)
-                      }}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        setEpisodesFocus(prev => ({ ...prev, episodeIndex: idx }))
-                        playEpisode(
-                          seasonsSummary[episodesFocus.seasonIndex].number,
-                          episodeSummary.number
-                        )
-                      }}
-                    >
-                      <span class="player-episode-item-main">
-                        <span class="player-episode-item-title">
-                          {(episodeSummary.watched === 1 || episodeSummary.watching?.status === 1) ? '✓ ' : ''}
-                          {versionsPanel
-                            ? (episodeSummary.title || `${t.videoVersion} ${episodeSummary.number}`)
-                            : `${episodeSummary.number}. ${episodeSummary.title || `${t.episode} ${episodeSummary.number}`}`}
-                        </span>
-                        {episodeSummary.duration != null && episodeSummary.duration > 0 && (
-                          <span class="player-episode-item-duration">
-                            {showProgress && watchedTime != null
-                              ? `${formatTime(watchedTime)} / ${formatTime(episodeSummary.duration)}`
-                              : formatTime(episodeSummary.duration)}
-                          </span>
-                        )}
-                      </span>
-                      {showProgress && (
-                        <span class="player-episode-progress" aria-hidden="true">
-                          <span
-                            class="player-episode-progress-fill"
-                            style={{ width: `${progressPercent}%` }}
-                          />
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
+            <EpisodesPanel
+              title={versionsPanel ? t.videoVersions : t.episodes}
+              seasons={seasonsSummary}
+              versions={versionsPanel}
+              seasonIndex={episodesFocus.seasonIndex}
+              episodeIndex={episodesFocus.episodeIndex}
+              season={season}
+              episode={episode}
+              onSeason={showSeason}
+              onHover={(episodeIndex) => setEpisodesFocus(prev => ({ ...prev, episodeIndex }))}
+              onSelect={(episodeIndex) => playEpisode(episodesFocus.seasonIndex, episodeIndex)}
+            />
           )}
         </div>
+      )}
+
+      {offerVisible && (
+        <button
+          type="button"
+          class={`ui-button player-next-offer ${focusZone === 'offer' && !panelOpen ? 'focused' : ''}`}
+          onMouseEnter={() => { if (isPointerActive() && !panelOpen) hoverZone('offer') }}
+          onMouseLeave={leaveZone}
+          onClick={(event) => {
+            event.stopPropagation()
+            playAdjacentEpisode(onPlayNextEpisode)
+          }}
+        >
+          <span class="player-key-cap" aria-hidden="true">{focusZone === 'offer' ? 'OK' : '▲'}</span>
+          {t.playerNextEpisode}
+        </button>
       )}
     </div>
   )

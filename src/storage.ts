@@ -238,6 +238,74 @@ export function saveAudioPreference(itemId: number, audio: {
   writeStorage(`${AUDIO_PREF_PREFIX}${itemId}`, JSON.stringify(pref))
 }
 
+/** The `limit` most recently updated entries of a map. */
+function keepNewest<T extends { updatedAt: number }>(map: Record<string, T>, limit: number): Record<string, T> {
+  const keys = Object.keys(map)
+  if (keys.length <= limit) return map
+  const newest: Record<string, T> = {}
+  keys
+    .sort((a, b) => (map[b].updatedAt || 0) - (map[a].updatedAt || 0))
+    .slice(0, limit)
+    .forEach(key => { newest[key] = map[key] })
+  return newest
+}
+
+const SUBTITLE_PREFS_KEY = 'kpuppy_subtitle_prefs'
+const SUBTITLE_PREFS_LIMIT = 200
+
+/** A track by what survives between episodes: its URL and index do not. */
+export interface SavedSubtitleTrack {
+  lang: string
+  forced: boolean
+  /** Position among the tracks with the same language and forced flag. */
+  position: number
+}
+
+/** null means switched off. */
+export interface SavedSubtitlePreference {
+  main: SavedSubtitleTrack | null
+  additional: SavedSubtitleTrack | null
+}
+
+type SubtitlePreferenceMap = Record<string, SavedSubtitlePreference & { updatedAt: number }>
+
+function readSubtitlePreferenceMap(): SubtitlePreferenceMap {
+  const data = readStorage(SUBTITLE_PREFS_KEY)
+  if (!data) return {}
+  try {
+    const parsed = JSON.parse(data) as SubtitlePreferenceMap
+    if (!parsed || typeof parsed !== 'object') return {}
+    const map: SubtitlePreferenceMap = {}
+    for (const key of Object.keys(parsed)) {
+      if (parsed[key] && typeof parsed[key] === 'object') map[key] = parsed[key]
+    }
+    return map
+  } catch {
+    return {}
+  }
+}
+
+function validSubtitleTrack(track: SavedSubtitleTrack | null | undefined): SavedSubtitleTrack | null {
+  if (!track || typeof track.lang !== 'string') return null
+  return { lang: track.lang, forced: Boolean(track.forced), position: Number(track.position) || 0 }
+}
+
+/** null when nothing was ever chosen for this title. */
+export function getSubtitlePreference(itemId: number): SavedSubtitlePreference | null {
+  const saved = readSubtitlePreferenceMap()[String(itemId)]
+  if (!saved) return null
+  return { main: validSubtitleTrack(saved.main), additional: validSubtitleTrack(saved.additional) }
+}
+
+/** Updates only the given tracks, so a language missing in one episode stays remembered. */
+export function saveSubtitlePreference(itemId: number, change: Partial<SavedSubtitlePreference>): void {
+  if (itemId <= 0) return
+  const map = readSubtitlePreferenceMap()
+  const current = getSubtitlePreference(itemId) || { main: null, additional: null }
+  map[String(itemId)] = { ...current, ...change, updatedAt: Date.now() }
+  writeStorage(SUBTITLE_PREFS_KEY, JSON.stringify(keepNewest(map, SUBTITLE_PREFS_LIMIT)))
+}
+
 const PLAYBACK_PROGRESS_KEY = 'kpuppy_playback_progress'
 const PLAYBACK_PROGRESS_LIMIT = 40
 
@@ -259,17 +327,7 @@ function readPlaybackProgressMap(): LocalPlaybackMap {
 }
 
 function writePlaybackProgressMap(map: LocalPlaybackMap): void {
-  const entries = Object.entries(map)
-  if (entries.length <= PLAYBACK_PROGRESS_LIMIT) {
-    writeStorage(PLAYBACK_PROGRESS_KEY, JSON.stringify(map))
-    return
-  }
-  entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-  const trimmed: LocalPlaybackMap = {}
-  for (const [key, value] of entries.slice(0, PLAYBACK_PROGRESS_LIMIT)) {
-    trimmed[key] = value
-  }
-  writeStorage(PLAYBACK_PROGRESS_KEY, JSON.stringify(trimmed))
+  writeStorage(PLAYBACK_PROGRESS_KEY, JSON.stringify(keepNewest(map, PLAYBACK_PROGRESS_LIMIT)))
 }
 
 /** Sync snapshot so a power-off still has the last known position. */
