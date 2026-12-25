@@ -235,6 +235,13 @@ export interface Translations {
   freshMovies: string
   freshSeries: string
   // area:home
+  /** Placeholders: {n}, {total} */
+  homeShelfCount: string
+  /** Placeholder: {time} */
+  homeTimeLeft: string
+  homeContinueHint: string
+  homeKinopoisk: string
+  homeLikes: string
 
   // area:item
   itemMore: string
@@ -487,6 +494,11 @@ const en: Translations = {
   freshMovies: 'Fresh Movies',
   freshSeries: 'Fresh Series',
   // area:home
+  homeShelfCount: '{n} of {total}',
+  homeTimeLeft: '{time} left',
+  homeContinueHint: 'OK — resume, ↑ — details',
+  homeKinopoisk: 'Kinopoisk',
+  homeLikes: 'liked it',
 
   // area:item
   itemMore: 'More',
@@ -739,6 +751,11 @@ const ru: Translations = {
   freshMovies: 'Свежие фильмы',
   freshSeries: 'Свежие сериалы',
   // area:home
+  homeShelfCount: '{n} из {total}',
+  homeTimeLeft: 'осталось {time}',
+  homeContinueHint: 'OK — продолжить, ↑ — подробнее',
+  homeKinopoisk: 'Кинопоиск',
+  homeLikes: 'нравится',
 
   // area:item
   itemMore: 'Подробнее',
@@ -991,6 +1008,11 @@ const de: Translations = {
   freshMovies: 'Frische Filme',
   freshSeries: 'Frische Serien',
   // area:home
+  homeShelfCount: '{n} von {total}',
+  homeTimeLeft: 'noch {time}',
+  homeContinueHint: 'OK — fortsetzen, ↑ — Details',
+  homeKinopoisk: 'Kinopoisk',
+  homeLikes: 'gefällt es',
 
   // area:item
   itemMore: 'Mehr',
@@ -1243,6 +1265,11 @@ const uk: Translations = {
   freshMovies: 'Свіжі фільми',
   freshSeries: 'Свіжі серіали',
   // area:home
+  homeShelfCount: '{n} з {total}',
+  homeTimeLeft: 'залишилося {time}',
+  homeContinueHint: 'OK — продовжити, ↑ — докладніше',
+  homeKinopoisk: 'Кінопошук',
+  homeLikes: 'подобається',
 
   // area:item
   itemMore: 'Докладніше',

@@ -142,7 +142,7 @@ describe('render work per remote key press', () => {
       expect(titles()[0]).toBe('Movie 1')
       const spacers = document.querySelectorAll<HTMLElement>('.movie-grid-spacer')
       expect(spacers[0].style.width).toBe('0px')
-      const endPadding = 1700 - 84 - 262
+      const endPadding = 1700 - 38 - 262
       expect(spacers[1].style.width).toBe(`${26 * 262 + endPadding}px`)
 
       // Focus far to the right before the row scrolled: that card must be mounted and focused.

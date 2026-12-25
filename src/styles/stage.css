@@ -1,0 +1,227 @@
+/* Home stage: 1816 x 544 beside the rail. Every line of text has a reserved
+   height (the tallest set is 508px), so facts that arrive late never move what is already readable. */
+.stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 584px;
+}
+
+.stage-screen {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 760px;
+  height: 584px;
+  overflow: hidden;
+}
+
+/* Set while the wheel leaves shelves between two lines. */
+.free-scroll .stage-screen {
+  height: 544px;
+}
+
+.stage-art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: 584px;
+  background: var(--room);
+  object-fit: cover;
+  animation: stage-art-in 180ms linear;
+}
+
+@keyframes stage-art-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.stage-info {
+  position: absolute;
+  top: 36px;
+  left: var(--edge);
+  width: 680px;
+  height: 508px;
+  overflow: hidden;
+  contain: strict;
+  font-size: 26px;
+  line-height: 36px;
+}
+
+.stage-title {
+  overflow: hidden;
+  padding-top: 4px;
+  font-family: var(--font-title);
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  color: #fff8e8;
+}
+
+.stage-title.xl {
+  height: 94px;
+  font-size: 92px;
+  line-height: 90px;
+  white-space: nowrap;
+}
+
+.stage-title.l {
+  height: 82px;
+  font-size: 72px;
+  line-height: 78px;
+  white-space: nowrap;
+}
+
+.stage-title.m,
+.stage-title.s {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.stage-title.m {
+  height: 124px;
+  font-size: 62px;
+  line-height: 60px;
+}
+
+.stage-title.s {
+  height: 108px;
+  font-size: 50px;
+  line-height: 52px;
+}
+
+.stage-original,
+.stage-facts,
+.stage-genres,
+.stage-people {
+  overflow: hidden;
+  height: 36px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-original,
+.stage-genres,
+.stage-label {
+  color: var(--mute);
+}
+
+.stage-facts {
+  margin-top: 8px;
+}
+
+.stage-quality {
+  display: inline-block;
+  margin-right: 14px;
+  padding: 0 7px;
+  border: 2px solid currentcolor;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-title);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 28px;
+  letter-spacing: 0.5px;
+}
+
+.stage-dot {
+  padding: 0 10px;
+  color: var(--mute);
+}
+
+.stage-ratings {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  margin-top: 8px;
+  white-space: nowrap;
+}
+
+.stage-rating {
+  display: flex;
+  align-items: center;
+  margin-right: 32px;
+  font-size: 24px;
+  color: var(--mute);
+}
+
+.stage-rating img {
+  width: 26px;
+  height: 26px;
+  margin-right: 10px;
+}
+
+.stage-rating b {
+  margin-right: 10px;
+  font-family: var(--font-title);
+  font-size: 46px;
+  line-height: 44px;
+  color: var(--text);
+}
+
+.stage-resume {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  margin-top: 10px;
+  font-size: 24px;
+  white-space: nowrap;
+}
+
+.stage-episode {
+  margin-right: 16px;
+  font-family: var(--font-title);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.stage-progress {
+  flex: none;
+  overflow: hidden;
+  width: 220px;
+  height: 8px;
+  margin-right: 18px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.stage-progress-fill {
+  display: block;
+  height: 8px;
+  background: var(--red);
+}
+
+.stage-plot {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 10px;
+}
+
+.stage-plot.lines-3 {
+  height: 108px;
+  -webkit-line-clamp: 3;
+}
+
+.stage-plot.lines-2 {
+  height: 72px;
+  -webkit-line-clamp: 2;
+}
+
+.stage-people {
+  font-size: 24px;
+}
+
+.stage-plot + .stage-people {
+  margin-top: 6px;
+}
+
+.stage-hint {
+  margin-top: 2px;
+  white-space: nowrap;
+}

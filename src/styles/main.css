@@ -1,46 +1,65 @@
+/* Home: the stage on top, shelves below. Every shelf is exactly 430px high, also
+   while it loads, so the active one always lands on the same line. */
 .main-screen {
-  display: flex;
-  flex-direction: column;
+  position: relative;
   height: 100%;
-  background: #141414;
   overflow: hidden;
+  background: var(--room);
 }
 
 .rows-container {
-  flex: 1;
-  overflow-x: hidden;
-  overflow-y: hidden;
-  padding-top: 16px;
-  padding-bottom: 16px;
-  scrollbar-width: none;
+  position: absolute;
+  top: 544px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
   overscroll-behavior: none;
 }
 
-.rows-container::-webkit-scrollbar {
-  display: none;
+/* The padding lets the last shelf reach the top of the 536px viewport. */
+.rows-track {
+  padding-bottom: 106px;
+  will-change: transform;
 }
 
-.movie-row {
-  padding: 0 48px;
-  margin-bottom: 12px;
+.home-shelf {
+  height: 430px;
+  opacity: 0.42;
+  transition: opacity 180ms linear;
+}
+
+.home-shelf.active {
+  opacity: 1;
+}
+
+/* Loaded without titles, or failed. */
+.home-shelf.vacant {
+  height: 0;
 }
 
 .row-title {
-  font-size: 22px;
-  font-weight: 600;
-  color: #ffffff;
   margin-bottom: 8px;
+  font-family: var(--font-title);
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 44px;
+  letter-spacing: 0.3px;
+  color: var(--text);
 }
 
+.movie-row .row-title {
+  height: 46px;
+  margin: 0 0 0 var(--edge);
+  padding-top: 2px;
+  white-space: nowrap;
+}
+
+/* 12px around the cards is room for the focus plate. */
 .movie-grid {
   display: flex;
-  overflow-x: hidden;
-  overflow-y: hidden;
-  padding: 10px;
-  margin: -10px;
-  margin-right: -48px;
-  padding-right: 48px;
-  scrollbar-width: none;
+  overflow: hidden;
+  padding: 12px 0;
   overscroll-behavior: none;
 }
 
@@ -51,16 +70,13 @@
 .movie-grid-track {
   display: flex;
   flex: 0 0 auto;
-  will-change: transform;
-}
-
-.rows-track {
+  padding-left: calc(var(--edge) - 2px);
   will-change: transform;
 }
 
 .movie-grid-track > .movie-card {
-  margin-right: 22px;
   flex-shrink: 0;
+  margin-right: 24px;
 }
 
 /* Stand-ins for the cards a long shelf does not keep mounted. */
@@ -69,89 +85,36 @@
   height: 1px;
 }
 
-.movie-grid::-webkit-scrollbar {
-  display: none;
-}
-
-/* ~6 across; 2 rows with 2-line titles fit on 1080p */
+/* 190px poster + the card's transparent 2px border. */
 .movie-row .movie-card {
-  width: 240px;
-  height: auto;
+  width: 194px;
 }
 
-.movie-row .movie-card-poster {
-  width: 240px;
+.movie-row .movie-card-info {
+  padding-top: 6px;
 }
 
-.movie-row .movie-card-caption {
-  padding: 6px 4px 4px;
-  min-height: 2.5em;
+/* Posters of a loading or distant shelf, painted as one box. */
+.movie-row-placeholder {
+  height: 285px;
+  margin: 14px 0 0 var(--edge);
+  background: repeating-linear-gradient(to right, #1c2925 0, #1c2925 190px, transparent 190px, transparent 218px);
 }
 
-.movie-row .movie-card-title {
-  font-size: 18px;
-  -webkit-line-clamp: 2;
-}
-
-.movie-row .movie-card-quality,
-.movie-row .movie-card-year-badge,
-.movie-row .movie-card-badge {
-  font-size: 12px;
-  padding: 2px 6px;
-}
-
-.movie-row .movie-card-ratings {
-  font-size: 15px;
-  padding: 4px 6px;
-  left: 6px;
-  right: 6px;
-  bottom: 6px;
-  gap: 4px;
-}
-
-.movie-row .movie-card-rating {
-  gap: 7px;
-}
-
-.movie-row .movie-card-rating-icon {
-  width: 20px;
-  height: 20px;
-}
-
-.row-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 400px;
-}
-
-.row-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid #333;
-  border-top-color: #e50914;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-.main-error {
+.home-message {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  color: #b3b3b3;
+  font-size: 30px;
+  line-height: 42px;
 }
 
-.main-error > * {
-  margin-bottom: 16px;
-}
-
-.main-error > *:last-child {
-  margin-bottom: 0;
-}
-
-.main-error-text {
-  font-size: 20px;
-  color: #e50914;
+.home-message > .ui-button {
+  margin: 28px 0 0;
 }
