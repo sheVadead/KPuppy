@@ -271,7 +271,7 @@
   margin-top: 16px;
 }
 
-.cinema-filter:last-child .cinema-filter-panel {
+.cinema-filter:nth-child(n+4) .cinema-filter-panel {
   right: 0;
   left: auto;
 }
@@ -283,4 +283,11 @@
 
 .cinema-ticket-note {
   flex: 1;
+}
+
+.cinema-end {
+  margin-bottom: auto;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
 }

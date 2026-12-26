@@ -261,4 +261,22 @@ describe('MyCinemaScreen', () => {
     fireEvent.click(screen.getByText('Any mood'))
     await waitFor(() => expect(vi.mocked(cinema.drawCinemaItems).mock.calls[2][0].genreId).toBe(7))
   })
+
+  it('only shows films verified to fit and stops fetching after a match', async () => {
+    vi.mocked(kinopub.getItem).mockImplementation(async id => ({
+      ...movie(id), directors: [], genres: [], actors: [], countries: [], duration: { average: id === 1 ? 120 : 83, total: 0 }
+    }))
+    show()
+    await waitFor(() => expect(title()).toBeTruthy())
+    fireEvent.click(screen.getByText('Time'))
+    fireEvent.click(screen.getByText('≤ 90 min'))
+    await waitFor(() => expect(title()).toBe('Film 2'))
+    expect(kinopub.getItem).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/From start/)).toBeDefined()
+    expect(document.querySelectorAll('.movie-card')).toHaveLength(0)
+    fireEvent.click(screen.getByText('Another ticket'))
+    await waitFor(() => expect(title()).toBe('Film 3'))
+    expect(kinopub.getItem).toHaveBeenCalledTimes(3)
+    expect(document.querySelectorAll('.movie-card')).toHaveLength(1)
+  })
 })

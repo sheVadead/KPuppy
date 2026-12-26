@@ -31,6 +31,14 @@ export interface Translations {
   cinApply: string
   cinPrev: string
   cinOptions: string
+  cinTime: string
+  cinUntil: string
+  cinEnds: string
+  cinTomorrow: string
+  cinOver: string
+  cinNoTime: string
+  cinCheck: string
+  cinUnlimited: string
   cinemaType: string
   cinemaOpen: string
   cinemaDetails: string
@@ -356,6 +364,14 @@ export interface Translations {
 }
 
 const en: Translations = {
+  cinUnlimited: 'No time limit',
+  cinCheck: 'Check more',
+  cinNoTime: 'No film fits in this batch',
+  cinOver: 'Past your deadline. Play anyway?',
+  cinTomorrow: 'tomorrow',
+  cinEnds: 'From start · ends at',
+  cinUntil: 'Finish by',
+  cinTime: 'Time',
   cinOptions: 'More',
   cinPrev: 'Previous ticket',
   cinApply: 'Apply',
@@ -676,6 +692,14 @@ const en: Translations = {
 }
 
 const ru: Translations = {
+  cinUnlimited: 'Без ограничения',
+  cinCheck: 'Проверить ещё',
+  cinNoTime: 'В этой партии нет подходящих фильмов',
+  cinOver: 'Не успеете к выбранному времени. Смотреть?',
+  cinTomorrow: 'завтра',
+  cinEnds: 'С начала · конец в',
+  cinUntil: 'Закончить до',
+  cinTime: 'Время',
   cinOptions: 'Ещё',
   cinPrev: 'Предыдущий',
   cinApply: 'Применить',
@@ -996,6 +1020,14 @@ const ru: Translations = {
 }
 
 const de: Translations = {
+  cinUnlimited: 'Ohne Zeitlimit',
+  cinCheck: 'Weitere prüfen',
+  cinNoTime: 'Kein passender Film in dieser Runde',
+  cinOver: 'Endet zu spät. Trotzdem abspielen?',
+  cinTomorrow: 'morgen',
+  cinEnds: 'Ab Beginn · Ende um',
+  cinUntil: 'Ende bis',
+  cinTime: 'Zeit',
   cinOptions: 'Mehr',
   cinPrev: 'Vorheriges Ticket',
   cinApply: 'Übernehmen',
@@ -1316,6 +1348,14 @@ const de: Translations = {
 }
 
 const uk: Translations = {
+  cinUnlimited: 'Без обмежень',
+  cinCheck: 'Перевірити ще',
+  cinNoTime: 'У цій групі немає відповідних фільмів',
+  cinOver: 'Запізно для обраного часу. Дивитися?',
+  cinTomorrow: 'завтра',
+  cinEnds: 'З початку · кінець о',
+  cinUntil: 'Завершити до',
+  cinTime: 'Час',
   cinOptions: 'Ще',
   cinPrev: 'Попередній',
   cinApply: 'Застосувати',
