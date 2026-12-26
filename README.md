@@ -35,6 +35,13 @@ The «Мой кинозал» menu item suggests one title at a time («ticket»
 country, years and IMDb rating. Titles are drawn live from random pages of the Kinopub
 catalog, so there is no built-in list. «Already seen» and «don't suggest» marks stay on the TV.
 
+For movies, choose a mood or a time limit, revisit the last 20 tickets, or
+pass the remote for a two-person vote. **More → Rate film** saves ratings
+on this TV for your KinoPub account. Open **Mood → My taste · My ratings**
+to edit ratings or draw from your favourite genre. A time limit checks up to
+three films per action. Only verified tickets enter that round of voting.
+See the [My Cinema 2.0 roadmap](docs/MY_CINEMA_2.md).
+
 A personal build can also hide titles you have rated elsewhere:
 
 ```bash

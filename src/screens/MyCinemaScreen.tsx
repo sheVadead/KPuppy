@@ -135,9 +135,9 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     filters: getCinemaFilters(), mood: null, limit: null, candidates: [], durations: {}, trail: [], cursor: -1, pool: [], current: null, shown: [], paging: newPaging()
   })
   const { pool, current, mood, limit } = session
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!isActive) return
+    if (!isActive || !current || current.type !== 'movie') return
     setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 30000)
     return () => window.clearInterval(timer)
@@ -151,7 +151,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(session.current ? 'ready' : 'loading')
   const requestRef = useRef<symbol | null>(null)
   const [details, setDetails] = useState<ItemDetails | null>(null)
-  const [lastMarked, setLastMarked] = useState<{ item: MovieItem; mark: CinemaMark } | null>(null)
+  const [lastMarked, setLastMarked] = useState<{ item: MovieItem; mark: CinemaMark; trail: number[]; cursor: number } | null>(null)
   const [genres, setGenres] = useState<Genre[]>([])
   const [countries, setCountries] = useState<Country[]>([])
   const [focusArea, setFocusArea] = useState<FocusArea>(savedFocus.area)
@@ -161,6 +161,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
   const [gridIndex, setGridIndex] = useState(savedFocus.gridIndex)
   const [scrollWithFocus, setScrollWithFocus] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const dialogKeys = useRef<KeyboardHandlers>({})
   const messageKeys = useRef<KeyboardHandlers>({})
 
   useEffect(() => {
@@ -176,8 +177,15 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
 
   const showTicket = useCallback((item: MovieItem | null) => {
     const { shown, trail, cursor } = sessionRef.current
-    const history = item ? [...trail.slice(0, cursor + 1), item.id].slice(-20) : trail
-    update({ current: item, trail: history, cursor: history.length - 1, shown: item && shown.indexOf(item.id) < 0 ? [...shown, item.id] : shown })
+    const history = item && item.id !== trail[cursor]
+      ? [...trail.slice(0, cursor + 1), item.id].slice(-20)
+      : trail
+    update({
+      current: item,
+      trail: history,
+      cursor: history.length - 1,
+      shown: item && shown.indexOf(item.id) < 0 ? [...shown, item.id] : shown
+    })
   }, [update])
 
   /** Adds newly drawn titles to the pool; puts one on the ticket if it is empty. */
@@ -289,8 +297,8 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     const item = sessionRef.current.current
     if (!item) return
     setCinemaMark(item.id, mark)
-    setLastMarked({ item, mark })
     const { trail, cursor } = sessionRef.current
+    setLastMarked({ item, mark, trail, cursor })
     update({
       pool: sessionRef.current.pool.filter(other => other.id !== item.id),
       trail: trail.filter(id => id !== item.id),
@@ -302,21 +310,25 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
   const undoMark = useCallback(() => {
     if (!lastMarked) return
     setCinemaMark(lastMarked.item.id, null)
-    update({ pool: [lastMarked.item, ...sessionRef.current.pool] })
-    showTicket(lastMarked.item)
+    const { item, trail, cursor } = lastMarked
+    update({ current: item, pool: [item, ...sessionRef.current.pool], trail, cursor })
     setStatus('ready')
     setLastMarked(null)
     setActionIndex(0)
-  }, [lastMarked, showTicket, update])
+  }, [lastMarked, update])
 
   const restart = useCallback((next: CinemaFilters, mood: Mood | null, limit = sessionRef.current.limit) => {
     closeMenu()
     requestRef.current = null
-    update({ filters: next, mood, limit: next.type === 'movie' ? limit : null, candidates: [], durations: {}, trail: [], cursor: -1, pool: [], current: null, shown: [], paging: newPaging() })
+    update({
+      filters: next, mood, limit: next.type === 'movie' ? limit : null,
+      candidates: [], durations: {}, trail: [], cursor: -1,
+      pool: [], current: null, shown: [], paging: newPaging()
+    })
     setLastMarked(null)
     setGridIndex(0)
     setActionIndex(0)
-    setFilterIndex(0)
+    setFilterIndex(index => next.type === 'serial' && index >= FILTER_KINDS.length ? 0 : index)
     void draw()
   }, [draw, update, closeMenu])
 
@@ -369,9 +381,9 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
   }, [filters, genres, countries, t])
 
   const isLoose = !filters.genreId && !filters.countryId && !filters.years && !filters.imdbFrom
-  const filterLabels: Record<FilterKind, string> = {
+  const filterLabels = useMemo<Record<FilterKind, string>>(() => ({
     type: t.cinemaType, genre: t.genre, country: t.country, years: t.year, rating: t.filterImdb
-  }
+  }), [t])
 
   const isSeries = filters.type === 'serial'
   const filterCount = FILTER_KINDS.length + (isSeries ? 0 : 2)
@@ -405,15 +417,16 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
         label: choice.name + ' · ' + choice.rule, checked: choice.name === mood?.name,
         run: () => {
           const kind = choice.patch.years ? 'years' : 'genre'
-          const old = options[kind].find(option => option.selected)?.label
+          const old = options[kind].find(option => option.selected)?.label || filterLabels[kind]
           const apply = () => restart(base, choice)
-          if (old && old !== choice.rule && (kind === 'years' ? filters.years : filters.genreId)) {
+          if (kind === 'years' ? filters.years && filters.years !== choice.patch.years
+            : filters.genreId && filters.genreId !== choice.patch.genreId) {
             confirm(t.cinReplace, old + ' → ' + choice.rule, apply, openMoods)
           } else apply()
         }
       }))
     ] })
-  }, [session.filters, mood, closeMenu, t, genres, options, filters, restart, confirm])
+  }, [session.filters, mood, closeMenu, t, genres, options, filters, filterLabels, restart, confirm])
 
   const openDropdown = useCallback((index: number) => {
     if (index >= FILTER_KINDS.length) {
@@ -450,7 +463,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     if (id === 'undo') undoMark()
     if (!item) return
     if (id === 'watch') {
-      if (limit && !fitsTime(session.durations[item.id], limit, Date.now())) {
+      if (limit && !fitsTime(details?.id === item.id ? durationMinutes(details) : session.durations[item.id], limit, Date.now())) {
         confirm(t.cinOver, timeLabel, () => onPlay(item.id))
       } else onPlay(item.id)
     }
@@ -464,7 +477,11 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
         if (!cursor) setActionIndex(1)
       }
     }
-    if (id === 'pair') setPair(true)
+    if (id === 'pair') {
+      if (limit && !fitsTime(details?.id === item.id ? durationMinutes(details) : session.durations[item.id], limit, Date.now())) {
+        confirm(t.cinLate, timeLabel, openTime)
+      } else setPair(true)
+    }
     if (id === 'more') {
       setMenu({ title: cardTitleForLanguage(item.title, language), back: closeMenu, options: [
         ...(!isSeries ? [{ label: t.cinemaDetails, run: () => { closeMenu(); onSelectItem(item.id, item) } }] : []),
@@ -473,7 +490,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
         { label: t.cinemaHide, run: () => { closeMenu(); markCurrent('hidden') } }
       ] })
     }
-  }, [markCurrent, nextTicket, onPlay, onSelectItem, undoMark, session, pool, update, limit, timeLabel, confirm, language, closeMenu, isSeries, t])
+  }, [markCurrent, nextTicket, onPlay, onSelectItem, undoMark, session, pool, update, details, limit, timeLabel, confirm, openTime, language, closeMenu, isSeries, t])
 
   const useTaste = (genre: Genre | null) => {
     setRating(null)
@@ -591,11 +608,12 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     }
   }, [filterCount, focusArea, onTicket, dropdownIndex, options, filterIndex, others, status, focusedAction, actions, focusedCard, itemsPerRow, applyFilters, openDropdown, runAction, draw, toFilters, onNavigateToMenu, onSelectItem])
 
-  useKeyboardNavigation(messageActive ? forwardKeys(messageKeys) : handlers, isActive && !menu && !pair)
+  useKeyboardNavigation(menu || pair ? forwardKeys(dialogKeys) : messageActive ? forwardKeys(messageKeys) : handlers, isActive)
 
   const ready = details && details.id === currentId ? details : null
   const minutes = isSeries ? 0 : ready ? durationMinutes(ready) : current ? session.durations[current.id] || 0 : 0
   const endTime = minutes ? clock(now + minutes * 60000, now, t.cinTomorrow) : ''
+  const spare = minutes && limit && 'until' in limit ? Math.floor((limit.until - now) / 60000) - minutes : null
   const facts = ready ? [
     minutes >= 60 ? `${Math.floor(minutes / 60)} ${t.hourShort} ${minutes % 60} ${t.minuteShort}` : minutes > 0 ? `${minutes} ${t.minuteShort}` : '',
     ready.countries.slice(0, 2).map(country => country.title).join(', '),
@@ -613,20 +631,27 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     { icon: thumbUpIcon, alt: '', value: current.ratingPercentage > 0 ? `${current.ratingPercentage}%` : '' }
   ].filter(rating => rating.value) : []
 
+  const previousTicket = !current && pool.find(item => item.id === session.trail[session.cursor])
+  const ticketNumber = Math.max(1, session.shown.length - (session.trail.length - 1 - session.cursor))
   const messageActions = status === 'error'
-    ? [{ label: t.retry, onSelect: () => { void draw() } }]
+    ? [
+        { label: t.retry, onSelect: () => { void draw() } },
+        ...(limit ? [{ label: t.cinUnlimited, onSelect: () => restart(session.filters, mood, null) }] : []),
+        ...(lastMarked ? [{ label: t.cinemaUndo, onSelect: undoMark }] : [])
+      ]
     : status === 'ready'
       ? [
           ...(limit ? [
             ...(session.candidates.length || hasMorePages(session.paging)
               ? [{ label: t.cinCheck, onSelect: () => { void draw() } }] : []),
             { label: t.cinUnlimited, onSelect: () => restart(session.filters, mood, null) },
-            ...(pool.length ? [{ label: t.cinPrev, onSelect: () => {
-              update({ current: pool[pool.length - 1], cursor: session.trail.length - 1 })
+            ...(previousTicket ? [{ label: t.cinPrev, onSelect: () => {
+              update({ current: previousTicket })
             } }] : [])
           ] : []),
           ...(mood ? [{ label: t.cinAny, onSelect: () => restart(session.filters, null) }] : []),
-          ...(isLoose || limit ? [] : [{
+          ...(!limit && previousTicket ? [{ label: t.cinPrev, onSelect: () => update({ current: previousTicket }) }] : []),
+          ...(isLoose || limit || mood ? [] : [{
             label: t.cinemaLoosen,
             onSelect: () => {
               setFocusArea('ticket')
@@ -640,7 +665,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
   return (
     <div class="section-screen my-cinema-screen">
       {pair && current && (
-        <CinemaPair active={isActive} films={[current, ...others]}
+        <CinemaPair keys={dialogKeys} films={[current, ...others]}
           close={() => setPair(false)}
           filters={() => { setPair(false); toFilters() }}
           select={film => {
@@ -652,7 +677,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
         />
       )}
       {rating && (
-        <CinemaRatings item={rating.item} active={isActive} genres={genres}
+        <CinemaRatings item={rating.item} keys={dialogKeys} genres={genres}
           explicitGenre={session.filters.genreId} back={() => setRating(null)} apply={useTaste}
           changed={genre => {
             if (mood?.personal) useTaste(genre && (!session.filters.genreId || session.filters.genreId === genre.id) ? genre : null)
@@ -660,7 +685,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
           }}
         />
       )}
-      {menu && !rating && <CinemaDialog key={menu.title} menu={menu} active={isActive} />}
+      {menu && !rating && <CinemaDialog key={menu.title} menu={menu} keys={dialogKeys} />}
       <div class="section-head">
         <h1 class="ui-title">{t.menuMyCinema}</h1>
         <div class="cinema-filters">
@@ -749,9 +774,12 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
                 <p class="cinema-ticket-plot">{current.plot || ready?.plot}</p>
               </div>
               <div class="cinema-ticket-stub">
-                <div class="cinema-ticket-number">{t.cinemaTicket} № {session.shown.length}</div>
+                <div class="cinema-ticket-number">{t.cinemaTicket} № {ticketNumber}</div>
                 {mood?.personal && <p class="cinema-end">{t.cinReason} · {mood.rule}</p>}
                 {endTime && <p class="cinema-end">{t.cinEnds} {endTime}</p>}
+                {spare !== null && <p class="cinema-end">
+                  {spare < 0 ? t.cinLate : `${t.cinSpare} ${spare} ${t.minuteShort}`}
+                </p>}
                 {ratings.map(rating => (
                   <div class="cinema-ticket-rating" key={rating.icon}>
                     <img src={rating.icon} alt={rating.alt} />

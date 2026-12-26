@@ -73,6 +73,18 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
+### My Cinema 2.0 verification
+
+Desktop headless Chromium, development server, Russian UI, synthetic 24-film
+catalog, no personal files, six fresh pages per version. Median time from
+render call to first ticket DOM insertion was 89 ms on 1ae57d7 and 69 ms in
+development. This is a noisy smoke check, not a speed claim or a TV paint
+measurement. Both made two catalog calls and one detail call by 500 ms after
+the ticket appeared. With mocked KinoPub data the four locales passed a
+pointer and keyboard walkthrough of rating, genre selection, a deadline and
+a one-film mutual vote. Forwarding through the screen keyboard listener
+fixed a dropped early OK during dialog changes. Check on a real TV next.
+
 ### My Cinema 2.0, stage 4 (development)
 
 A round samples up to ten available tickets in memory. Screen tests check one catalog draw, handoff, intersection, restart and cancellation. Not measured on TV.

@@ -1,6 +1,6 @@
+import type { KeysRef } from '../hooks/forwardKeys'
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { useKeyboardNavigation } from '../hooks'
 import { isPointerActive } from '../utils/pointerActivity'
 
 export interface CinemaMenu {
@@ -11,7 +11,7 @@ export interface CinemaMenu {
   back: () => void
 }
 
-export function CinemaDialog({ menu, active }: { menu: CinemaMenu; active: boolean }) {
+export function CinemaDialog({ menu, keys }: { menu: CinemaMenu; keys: KeysRef }) {
   const [index, setIndex] = useState(() => Math.max(0, menu.options.findIndex(o => o.checked)))
   const list = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -23,12 +23,12 @@ export function CinemaDialog({ menu, active }: { menu: CinemaMenu; active: boole
       box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight
     }
   }, [index])
-  useKeyboardNavigation({
+  keys.current = {
     onUp: () => setIndex(Math.max(0, index - 1)),
     onDown: () => setIndex(Math.min(menu.options.length - 1, index + 1)),
     onBack: menu.back,
     onEnter: () => menu.options[index]?.run()
-  }, active)
+  }
   return (
     <div class="ui-dim" onClick={menu.back}>
       <div class="ui-dialog" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>

@@ -236,7 +236,7 @@
 .cinema-actions {
   display: flex;
   align-items: center;
-  height: 64px;
+  flex-wrap: wrap;
   margin-top: 28px;
 }
 
@@ -276,11 +276,6 @@
   left: auto;
 }
 
-.cinema-actions {
-  flex-wrap: wrap;
-  height: auto;
-}
-
 .cinema-ticket-note {
   flex: 1;
 }
@@ -318,4 +313,27 @@
   font-size: 24px;
   line-height: 32px;
   -webkit-line-clamp: 6;
+}
+
+.my-cinema-screen .ui-dialog-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.my-cinema-screen .section-message-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.cinema-end ~ .cinema-ticket-rating {
+  height: 64px;
+  font-size: 64px;
+  line-height: 64px;
+}
+
+.cinema-end ~ .cinema-ticket-rating img {
+  width: 32px;
+  height: 32px;
 }

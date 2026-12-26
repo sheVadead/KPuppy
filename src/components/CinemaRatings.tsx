@@ -1,3 +1,4 @@
+import type { KeysRef } from '../hooks/forwardKeys'
 import { useEffect, useState } from 'preact/hooks'
 import { getUser, getItem, Genre, MovieItem } from '../api/kinopub'
 import { useI18n } from '../i18n'
@@ -7,7 +8,7 @@ import { cardTitleForLanguage } from './MovieCard'
 
 interface Props {
   item: MovieItem | null
-  active: boolean
+  keys: KeysRef
   genres: Genre[]
   explicitGenre: number | null
   back: () => void
@@ -18,7 +19,7 @@ interface Props {
 type Entry = Omit<FilmRating, 'score'>
 const PAGE = 8
 
-export function CinemaRatings({ item, genres, active, back, apply, changed, explicitGenre }: Props) {
+export function CinemaRatings({ item, genres, keys, back, apply, changed, explicitGenre }: Props) {
   const { t, language } = useI18n()
   const [user, setUser] = useState('')
   const [rows, setRows] = useState<FilmRating[]>([])
@@ -89,5 +90,5 @@ export function CinemaRatings({ item, genres, active, back, apply, changed, expl
       ...(rows.length ? [{ label: t.cinReset, run: () => setReset(true) }] : [])
     ] }
   }
-  return <CinemaDialog key={menu.title + page} menu={menu} active={active} />
+  return <CinemaDialog key={menu.title + page} menu={menu} keys={keys} />
 }

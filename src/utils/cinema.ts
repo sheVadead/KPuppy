@@ -1,5 +1,5 @@
 import type { Genre } from '../api/kinopub'
-import type { CinemaFilters } from '../api/myCinema'
+import { type CinemaFilters, NOSTALGIA_YEARS, YEAR_RANGES } from '../api/myCinema'
 import type { Translations } from '../i18n'
 
 export interface Mood {
@@ -20,6 +20,6 @@ export function moods(genres: Genre[], t: Translations): Mood[] {
     const genre = genres.find(g => pattern.test(g.title.trim()))
     if (genre) result.push({ name, rule: genre.title, patch: { genreId: genre.id } })
   })
-  result.push({ name: t.cinPast, rule: '1990–2009', patch: { years: 5 } })
+  result.push({ name: t.cinPast, rule: NOSTALGIA_YEARS.join('–'), patch: { years: YEAR_RANGES.indexOf(NOSTALGIA_YEARS) } })
   return result
 }

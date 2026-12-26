@@ -62,6 +62,8 @@ export interface Translations {
   cinAgain: string
   cinLeave: string
   cinExit: string
+  cinSpare: string
+  cinLate: string
   cinemaType: string
   cinemaOpen: string
   cinemaDetails: string
@@ -387,6 +389,8 @@ export interface Translations {
 }
 
 const en: Translations = {
+  cinLate: 'Over time limit',
+  cinSpare: 'To spare',
   cinExit: 'End round',
   cinLeave: 'End round and discard votes?',
   cinAgain: 'New round',
@@ -738,6 +742,8 @@ const en: Translations = {
 }
 
 const ru: Translations = {
+  cinLate: 'Лимит превышен',
+  cinSpare: 'В запасе',
   cinExit: 'Завершить раунд',
   cinLeave: 'Выйти и сбросить голоса?',
   cinAgain: 'Новый раунд',
@@ -1089,6 +1095,8 @@ const ru: Translations = {
 }
 
 const de: Translations = {
+  cinLate: 'Zeitlimit überschritten',
+  cinSpare: 'Übrig',
   cinExit: 'Runde beenden',
   cinLeave: 'Runde beenden und Stimmen löschen?',
   cinAgain: 'Neue Runde',
@@ -1440,6 +1448,8 @@ const de: Translations = {
 }
 
 const uk: Translations = {
+  cinLate: 'Ліміт перевищено',
+  cinSpare: 'У запасі',
   cinExit: 'Завершити раунд',
   cinLeave: 'Вийти й скинути голоси?',
   cinAgain: 'Новий раунд',

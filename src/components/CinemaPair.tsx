@@ -1,3 +1,4 @@
+import type { KeysRef } from '../hooks/forwardKeys'
 import { useState } from 'preact/hooks'
 import type { MovieItem } from '../api/kinopub'
 import { useI18n } from '../i18n'
@@ -6,7 +7,7 @@ import { cardTitleForLanguage } from './MovieCard'
 import { PosterImage } from './PosterImage'
 
 interface Props {
-  active: boolean
+  keys: KeysRef
   films: MovieItem[]
   close: () => void
   filters: () => void
@@ -26,7 +27,7 @@ function ballot(films: MovieItem[]) {
   return copy.slice(0, count)
 }
 
-export function CinemaPair({ active, films, close, filters, select }: Props) {
+export function CinemaPair({ keys, films, close, filters, select }: Props) {
   const { t, language } = useI18n()
   const [choices, setChoices] = useState(() => ballot(films))
   const [phase, setPhase] = useState<'first' | 'handoff' | 'second' | 'results'>('first')
@@ -95,5 +96,5 @@ export function CinemaPair({ active, films, close, filters, select }: Props) {
       ]
     }
   }
-  return <CinemaDialog key={menu.title} menu={menu} active={active} />
+  return <CinemaDialog key={menu.title} menu={menu} keys={keys} />
 }

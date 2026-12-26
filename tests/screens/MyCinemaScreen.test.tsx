@@ -361,4 +361,73 @@ describe('MyCinemaScreen', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(focused()).toBe('Choose together')
   })
+
+  it('limits ticket history to 20 and skips a marked ticket until undo', async () => {
+    vi.mocked(cinema.drawCinemaItems).mockResolvedValue(Array.from({ length: 28 }, (_, i) => movie(i + 1)))
+    show()
+    await waitFor(() => expect(title()).toBeTruthy())
+    const history = [title()]
+    for (let i = 0; i < 21; i++) {
+      fireEvent.click(screen.getByText('Another ticket'))
+      history.push(title())
+    }
+    for (let i = 0; i < 19; i++) fireEvent.click(screen.getByText('Previous ticket'))
+    expect(title()).toBe(history[2])
+    expect(screen.queryByText('Previous ticket')).toBeNull()
+    fireEvent.click(screen.getByText('More'))
+    fireEvent.click(screen.getByText('Seen it'))
+    expect(title()).toBe(history[3])
+    expect(screen.queryByText('Previous ticket')).toBeNull()
+    fireEvent.click(screen.getByText('Undo'))
+    expect(title()).toBe(history[2])
+    fireEvent.click(screen.getByText('Another ticket'))
+    expect(title()).toBe(history[3])
+  })
+
+  it('asks before playing when a deadline expires on an open ticket', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 31, 21, 40).getTime())
+    try {
+      vi.mocked(kinopub.getItem).mockImplementation(async id => ({
+        ...movie(id), directors: [], genres: [], actors: [], countries: [], duration: { average: 110, total: 0 }
+      }))
+      show()
+      await waitFor(() => expect(title()).toBeTruthy())
+      fireEvent.click(screen.getByText('Time'))
+      fireEvent.click(screen.getByText('Finish by…'))
+      fireEvent.click(screen.getByText('23:30'))
+      await waitFor(() => expect(title()).toBeTruthy())
+      now.mockReturnValue(new Date(2026, 11, 31, 21, 41).getTime())
+      fireEvent.click(screen.getByText('Play'))
+      expect(props.onPlay).not.toHaveBeenCalled()
+      press(ENTER)
+      expect(props.onPlay).not.toHaveBeenCalled()
+      press(ENTER)
+      press(DOWN)
+      press(ENTER)
+      expect(props.onPlay).toHaveBeenCalledTimes(1)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('keeps network errors retryable and ignores stale duration checks', async () => {
+    let finish!: (item: kinopub.ItemDetails) => void
+    vi.mocked(kinopub.getItem).mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    show()
+    await waitFor(() => expect(title()).toBeTruthy())
+    fireEvent.click(screen.getByText('Time'))
+    fireEvent.click(screen.getByText('≤ 90 min'))
+    fireEvent.click(await screen.findByText('Retry'))
+    await waitFor(() => expect(finish).toBeDefined())
+    fireEvent.click(screen.getByText('≤ 90 min'))
+    fireEvent.click(screen.getByText('No time limit'))
+    await waitFor(() => expect(title()).toBeTruthy())
+    const current = title()
+    finish({ ...movie(99), duration: { average: 83, total: 83 }, directors: [], actors: [], genres: [], countries: [] })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(title()).toBe(current)
+    expect(kinopub.getItem).toHaveBeenCalledTimes(2)
+  })
 })

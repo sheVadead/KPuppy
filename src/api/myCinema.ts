@@ -32,8 +32,9 @@ declare global {
   }
 }
 
+export const NOSTALGIA_YEARS = [1990, 2009] as const
 export const YEAR_RANGES: ReadonlyArray<readonly [number, number] | null> = [
-  null, [2024, 9999], [2015, 2023], [2000, 2014], [1990, 1999], [1990, 2009]
+  null, [2024, 9999], [2015, 2023], [2000, 2014], [1990, 1999], NOSTALGIA_YEARS
 ]
 export const RATING_CHOICES = [6, 7, 8] as const
 
