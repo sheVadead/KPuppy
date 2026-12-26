@@ -8,15 +8,15 @@ That file’s `manifestUrl` must point at the **current** release manifest. Upda
 
 ## Steps (automated)
 
-`.github/workflows/release.yml` publishes the release. One commit on `main` is
-enough:
+`.github/workflows/release.yml` publishes the release when started by hand from the
+Actions tab; a merge into `main` alone publishes nothing:
 
 1. Bump `version` in `package.json` to `0.1.X`.
 2. In `homebrew/apps.json` set `manifestUrl` to
    `https://github.com/sheVadead/KPuppy/releases/download/v0.1.X/com.kpuppy.app.manifest.json`.
 3. Commit as `Release v0.1.X: …` and push / merge to `main`.
 
-The workflow then runs the tests, builds, packages the IPK, writes the manifest
+Then start the workflow. It runs the tests, builds, packages the IPK, writes the manifest
 (`ipkHash` as `{ "sha256": "..." }`) and creates the GitHub Release `v0.1.X`
 with both files. It skips versions that already have a release and can also be
 started by hand from the Actions tab. Until it finishes (a couple of minutes)

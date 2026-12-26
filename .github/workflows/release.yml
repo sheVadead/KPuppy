@@ -1,15 +1,9 @@
 name: Release
 
 # Builds the IPK and publishes a GitHub Release for the version in package.json.
-# Runs when package.json changes on main (a release commit) or on demand; does
-# nothing if a release for that version already exists.
+# Only on demand (Actions tab): the owner's own builds come from another repository,
+# so a merge into main publishes nothing. Does nothing if the release already exists.
 on:
-  push:
-    branches: [main]
-    paths:
-      - package.json
-      - homebrew/apps.json
-      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
