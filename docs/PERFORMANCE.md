@@ -234,6 +234,32 @@ Relevant code paths:
 
 ## 5. Open findings and priorities
 
+### Input lag and jerky focus: root causes (2026-12-26, v0.3.0, not fixed yet)
+
+Owner's report: a delay after a remote key, stutter, uneven movement. Measured with
+`npm run perf` (section 6) in **real Chromium 53** (webOS 4 engine) and in Chromium 159,
+mocked API, CPU throttle 6 (in Chromium 53 a busy loop got about 3.3 times slower), software
+rendering. Proxies, not TV numbers. Each cause was tested by changing only that thing in a
+throwaway copy; none of these changes is in the app.
+
+| # | Cause | Evidence | Experiment |
+| --- | --- | --- | --- |
+| 1 | **The focus plate is part of the card.** On a key it jumps to the next card at once, stands there for 2-3 frames, then travels back while the shelf glides (`useScrollToFocused`, `useGlideScroll`, `.movie-card.focused::before`) | Per step the plate is thrown 218 px on a shelf, 430 px between shelves, 388 px in the catalogue; it rests only 180-200 ms after the key. With a held key (100 ms repeat) it never rests. It happens **even when no frame is dropped**, in both engines | Not a frame-rate problem, so not tested as one. The plate has to stay in its slot, outside the content that glides |
+| 2 | **The glide starts late**: `useScrollToFocused` runs in `useEffect` (after paint), then waits for a frame, and its first step has moved by almost nothing | Shelf positions after a key: 15 ms: 360 px, 31: 360, 48: 346, 65: 299 | Part of the experiment in row 3 |
+| 3 | **Every glide frame needs the main thread** (`scrollTop` per frame), so one long task stops the movement | Holding Down in the catalogue: 19 late draws, longest gap 106 ms | Scroll at once, then animate the content's `transform` with the Web Animations API: 5 late draws, longest gap 37 ms. **On Home it did not help**: late draws 10 -> 16 (Right held), first frame after a key 25 -> 71 ms (Down held), because mounting and scrolling then share a frame |
+| 4 | **The catalogue repaints its whole layer on each row**: `VirtualGrid` moves the block of cards (`top`) when the window shifts; the layer is up to about 7000 px tall | One `Paint` of about 20 ms per row, 350 ms in a 15-step hold | Cells placed absolutely, so they never move inside the layer: paint 351 -> 93 ms, late draws 19 -> 3, longest gap 106 -> 28 ms |
+| 5 | **Opening and closing a title hides Home with `visibility`**, which is inherited: every card gets new style and every shelf layer is repainted | Key to screen 153 ms (max 173); tasks of 100-150 ms, mostly paint, prepaint and style | Moved away with `transform: translateX()`: 49 ms (max 82); paint 198 -> 22 ms, style 196 -> 34 ms. `useStageDetails` tests `visibility` and must be changed with it |
+| 6 | **Newer TVs only (Chrome 77+, webOS 6 and later): `loading="lazy"` breaks poster preloading.** Off-screen posters are not requested, `PosterImage` takes them for stalled after 5 s and reloads each up to 3 times, each time forcing a layout | Idle Home: 78 of 90 posters not loaded, 468 `src` mutations, 268 forced layouts, about 0.8 s of main thread in 12 s without a key press | `loading="eager"`: 0 unloaded, 0 layouts, no work while idle. Rows already limit what is requested |
+
+Suggested order: 6 (one line), 5, 4, then 1 with 2. Do 3 for the catalogue only.
+
+Seen but not proven: holding Down on Home has script tasks of 40-60 ms while the next shelf
+gets its posters, and first frames up to 75 ms after a key; the exact part is not isolated. Decoding stage art takes about 36 ms per title on a desktop raster
+thread and GC pauses of 10-20 ms follow the details request 300-600 ms after a key; neither
+delayed the next key here; a TV with one raster thread may differ.
+
+### Earlier findings
+
 These findings came from static review, not a device profiler trace. Reproduce
 and re-read the current implementation before making changes. Priorities are
 based on likely TV impact.
@@ -293,6 +319,31 @@ based on likely TV impact.
    would prevent slow storage growth over long-lived installations.
 
 ## 6. Measurement protocol
+
+### Remote-control profile
+
+`npm run build`, then `npm run perf -- --only home-right-hold,movies-down-hold` (options and
+scenarios: `scripts/perf/profile.mjs`). It serves `dist/` with a mocked API and generated posters,
+presses keys through the DevTools protocol, and reports for each scenario:
+
+- `reaction`, `settled`: ms from the key until focus changes / until the plate rests;
+  `plateJumpPx`: how far the plate is thrown from its resting place;
+- `keyToScreen`, `drawGap`, `lateDraws` (old engine only): what the compositor really drew.
+  requestAnimationFrame alone hides waits for tiles;
+- main-thread ms per kind of work and the longest tasks; `--traces DIR` keeps the traces.
+
+Use the TV's engine whenever possible. Chromium 53 is `Linux_x64/403380/chrome-linux.zip` in
+`storage.googleapis.com/chromium-browser-snapshots`; it needs GTK 2, GConf and Pango 1.38 (newer
+Pango crashes it) and a display:
+
+```bash
+xvfb-run -a -s "-screen 0 1920x1080x24" npm run perf -- --headed --chrome /path/to/chrome
+```
+
+Compare builds with `--dist DIR`. Results vary between runs by some 20%; repeat before
+trusting a small difference. GPU limits of a TV are not modelled.
+
+### On a device
 
 Do not claim a performance improvement from code inspection alone. For every
 device measurement, record:
