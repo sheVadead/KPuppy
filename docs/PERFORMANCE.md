@@ -55,9 +55,9 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 919 passing (v0.3.0) | `npm run test:run` |
-| Production bundle | 748.62 kB (v0.3.0; about 86 kB of it are fonts) | Vite build output |
-| Production bundle, gzip | 269.86 kB (v0.3.0) | Vite build output |
+| Automated tests | 924 passing | `npm run test:run` |
+| Production bundle | 751.3 kB (after v0.3.0; about 86 kB of it are fonts) | Vite build output |
+| Production bundle, gzip | 271 kB (after v0.3.0) | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
 | Continue Watching metadata concurrency | maximum 3 | worker pool in `enrichMovieItemsMeta` |
 | Player time UI updates | maximum 1 per displayed second | integer-second guard |
@@ -72,6 +72,39 @@ Collections/History. There are also two existing `no-explicit-any` warnings in
 not add new lint debt.
 
 ## 4. Implemented optimizations
+
+### After v0.3.0: remote-control response (fixes section 5, causes 1-6; not measured on a TV)
+
+| Area | Current design |
+| --- | --- |
+| Focus plate | `FocusPlate` is an element of its own, before the content it lights. It takes the final place of the focused card in the frame of the key press; the content glides over it. While it is shown its container has `.plate-on`; otherwise (wheel or pointer on Home) the card draws the old `::before` |
+| Home glide | Still `scrollLeft`/`scrollTop` per frame, but from a layout effect: the frame that shows the new focus already moves. A held key moves at constant speed instead of easing every step |
+| Grid glide | `glideContent` scrolls at once and animates the content's `transform` with the Web Animations API, so it runs on the compositor; rows are mounted 40 ms later, during the glide. Without that API it snaps |
+| Grid repaint | The block of cards never moves; a `.grid-spacer` stands in for the rows above |
+| Open title | The base screen is moved away with `transform`, not hidden with `visibility` |
+| Posters | No `loading="lazy"` |
+
+Chromium 53, CPU throttle 6, `npm run perf`, v0.3.0 against the new build, same run:
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Plate at rest after a key, Home Right / catalogue Down (median) | 188 / 170 ms | 13 / 14 ms |
+| Plate thrown from its place, Home Right / catalogue Down | 218 / 388 px | 0 / 0 px |
+| Late draws, Right held on Home (longest gap) | 13 (39 ms) | 1 (35 ms) |
+| Late draws, Down held in the catalogue (longest gap) | 20 (57 ms) | 7 (29 ms) |
+| Late draws, Down held on Home | 5 | 5 |
+| Paint, Down held in the catalogue | 301 ms | 89 ms |
+| Key to screen, opening and closing a title (median / max) | 155 / 168 ms | 47 / 89 ms |
+
+Lessons for later changes:
+
+- Do not use sibling selectors (`~`, `+`) around a grid. `.focus-plate.on ~ * .movie-card` made
+  Chromium 53 restyle all 900 elements for each mounted row (style 45 -> 225 ms).
+- Measure positions with `offsetWithin`, not `getBoundingClientRect`, where a glide may be running.
+- The catalogue still spends more on style than before (42 -> 86 ms in a 15-step hold).
+
+Check on a TV: plate and card stay together with keys, wheel and pointer; holding Down on Home and
+in a catalogue; memory after opening several titles (the base screen keeps its layers now).
 
 ### v0.3.0: subtitle settings and default tracks (new feature, not an optimization)
 
@@ -234,13 +267,13 @@ Relevant code paths:
 
 ## 5. Open findings and priorities
 
-### Input lag and jerky focus: root causes (2026-12-26, v0.3.0, not fixed yet)
+### Input lag and jerky focus: root causes (2026-12-26, v0.3.0; fixed after it, see section 4)
 
 Owner's report: a delay after a remote key, stutter, uneven movement. Measured with
 `npm run perf` (section 6) in **real Chromium 53** (webOS 4 engine) and in Chromium 159,
 mocked API, CPU throttle 6 (in Chromium 53 a busy loop got about 3.3 times slower), software
-rendering. Proxies, not TV numbers. Each cause was tested by changing only that thing in a
-throwaway copy; none of these changes is in the app.
+rendering. Proxies, not TV numbers. The last column is what changing only that thing did in a
+throwaway copy; the result of the real change is in section 4.
 
 | # | Cause | Evidence | Experiment |
 | --- | --- | --- | --- |
@@ -249,9 +282,7 @@ throwaway copy; none of these changes is in the app.
 | 3 | **Every glide frame needs the main thread** (`scrollTop` per frame), so one long task stops the movement | Holding Down in the catalogue: 19 late draws, longest gap 106 ms | Scroll at once, then animate the content's `transform` with the Web Animations API: 5 late draws, longest gap 37 ms. **On Home it did not help**: late draws 10 -> 16 (Right held), first frame after a key 25 -> 71 ms (Down held), because mounting and scrolling then share a frame |
 | 4 | **The catalogue repaints its whole layer on each row**: `VirtualGrid` moves the block of cards (`top`) when the window shifts; the layer is up to about 7000 px tall | One `Paint` of about 20 ms per row, 350 ms in a 15-step hold | Cells placed absolutely, so they never move inside the layer: paint 351 -> 93 ms, late draws 19 -> 3, longest gap 106 -> 28 ms |
 | 5 | **Opening and closing a title hides Home with `visibility`**, which is inherited: every card gets new style and every shelf layer is repainted | Key to screen 153 ms (max 173); tasks of 100-150 ms, mostly paint, prepaint and style | Moved away with `transform: translateX()`: 49 ms (max 82); paint 198 -> 22 ms, style 196 -> 34 ms. `useStageDetails` tests `visibility` and must be changed with it |
-| 6 | **Newer TVs only (Chrome 77+, webOS 6 and later): `loading="lazy"` breaks poster preloading.** Off-screen posters are not requested, `PosterImage` takes them for stalled after 5 s and reloads each up to 3 times, each time forcing a layout | Idle Home: 78 of 90 posters not loaded, 468 `src` mutations, 268 forced layouts, about 0.8 s of main thread in 12 s without a key press | `loading="eager"`: 0 unloaded, 0 layouts, no work while idle. Rows already limit what is requested |
-
-Suggested order: 6 (one line), 5, 4, then 1 with 2. Do 3 for the catalogue only.
+| 6 | **Newer TVs only (Chrome 77+, webOS 6 and later): `loading="lazy"` breaks poster preloading.** Posters beside the visible part of a shelf are not requested, `PosterImage` takes them for stalled after 5 s and reloads each up to 3 times, each time forcing a layout | Idle Home at 1920x1080: 17 posters not loaded, 67 forced layouts, about 0.3 s of main thread in 12 s without a key press. (An earlier version of this table said 78 of 90: measured by mistake in a small headless window) | Without `lazy`: 0 unloaded, 0 layouts, no work while idle. Rows already limit what is requested |
 
 Seen but not proven: holding Down on Home has script tasks of 40-60 ms while the next shelf
 gets its posters, and first frames up to 75 ms after a key; the exact part is not isolated. Decoding stage art takes about 36 ms per title on a desktop raster

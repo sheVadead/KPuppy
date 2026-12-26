@@ -48,6 +48,11 @@ export async function launch(executable, { port = 9333, headless = true, args = 
     return () => listeners.set(method, listeners.get(method).filter(entry => entry !== listener))
   }
 
+  // --window-size is not enough: headless browsers and window frames make the page smaller.
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false, fitWindow: false
+  })
+
   return {
     version: version.Browser,
     send,

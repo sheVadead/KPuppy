@@ -90,4 +90,9 @@ describe('PosterImage', () => {
     expect(img.getAttribute('src')).toContain('_kpuppy_retry=')
   })
 
+
+  it('is not lazy: posters beside a shelf must load before they are seen', () => {
+    render(<PosterImage src="https://img.test/1.jpg" alt="One" />)
+    expect(document.querySelector('img')?.getAttribute('loading')).toBeNull()
+  })
 })

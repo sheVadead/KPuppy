@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'preact/hooks'
+import { FocusPlate } from '../components/FocusPlate'
 import { getCollections, getCollectionItems, Collection, MovieItem } from '../api/kinopub'
 import { CollectionCard } from '../components/CollectionCard'
 import { LoadingSpinner } from '../components/LoadingSpinner'
@@ -348,6 +349,7 @@ export function CollectionsScreen({
       )}
       {hasGrid && (
         <div class="section-scroll" key={selected ? `items-${selected.id}` : 'list'} ref={scrollRef}>
+          <FocusPlate />
           {selected ? (
             <PosterGrid
               items={displayedItems}

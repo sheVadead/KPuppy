@@ -10,7 +10,6 @@ interface PosterImageProps {
   fallbackSrc?: string | null
   alt: string
   class?: string
-  loading?: 'lazy' | 'eager'
   /** Called only after the primary and fallback sources have both failed. */
   onFailure?: () => void
 }
@@ -34,8 +33,11 @@ function reloadImage(img: HTMLImageElement, src: string): void {
 /**
  * Poster image with retries for aborted / stalled loads (common on webOS when
  * many cards mount at once or VirtualGrid unmounts mid-download).
+ * Never add loading="lazy": Chrome 77+ (webOS 6) does not request posters outside a
+ * shelf then, and the stall check takes them for stuck and reloads them. Callers mount
+ * only what should load.
  */
-export function PosterImage({ src, fallbackSrc, alt, class: className, loading = 'lazy', onFailure }: PosterImageProps) {
+export function PosterImage({ src, fallbackSrc, alt, class: className, onFailure }: PosterImageProps) {
   const baseSrc = (src || '').trim()
   const fallbackBaseSrc = (fallbackSrc || '').trim()
   const imgRef = useRef<HTMLImageElement>(null)
@@ -110,7 +112,6 @@ export function PosterImage({ src, fallbackSrc, alt, class: className, loading =
       src={baseSrc}
       alt={alt}
       class={className}
-      loading={loading}
       decoding="async"
       onError={(event) => {
         const img = event.currentTarget

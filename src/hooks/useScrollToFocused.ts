@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { RefObject } from 'preact'
+import { easeOut, GLIDE_MS, HELD_GLIDE_MS, MAX_GLIDE_VIEWPORTS, setRestingPosition } from '../utils/glide'
 
 interface UseScrollToFocusedOptions {
   containerRef: RefObject<HTMLElement>
@@ -29,7 +30,7 @@ interface UseScrollToFocusedOptions {
   getItem?: (container: HTMLElement, focusedIndex: number) => HTMLElement | null
 }
 
-const SMOOTH_DURATION_MS = 140
+const FRAME_MS = 1000 / 60
 
 export function useScrollToFocused({
   containerRef,
@@ -47,6 +48,8 @@ export function useScrollToFocused({
   getItemRef.current = getItem
   const frameRef = useRef(0)
   const positionedOnceRef = useRef(false)
+  /** Direction of the glide in progress; 0 when at rest. */
+  const glidingRef = useRef(0)
 
   // A wheel gesture owns the scroll position from that moment (useWheelScroll).
   useEffect(() => {
@@ -55,6 +58,8 @@ export function useScrollToFocused({
     const cancel = () => {
       if (frameRef.current) window.cancelAnimationFrame(frameRef.current)
       frameRef.current = 0
+      glidingRef.current = 0
+      setRestingPosition(container, null)
     }
     container.addEventListener('wheel', cancel)
     return () => {
@@ -63,14 +68,17 @@ export function useScrollToFocused({
     }
   }, [containerRef, smooth])
 
-  useEffect(() => {
+  // A layout effect: the glide starts in the frame that shows the new focus.
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    const wasGliding = glidingRef.current
+    glidingRef.current = 0
+    if (container) setRestingPosition(container, null)
     if (frameRef.current) {
       window.cancelAnimationFrame(frameRef.current)
       frameRef.current = 0
     }
     if (!enabled) return
-
-    const container = containerRef.current
     if (!container || focusedIndex === null) return
 
     const focusedItem = getItemRef.current
@@ -96,24 +104,34 @@ export function useScrollToFocused({
       // Clamp so the animation ends exactly where the browser would stop.
       const target = max > 0 ? Math.max(0, Math.min(max, rawTarget)) : rawTarget
       const distance = Math.abs(target - start)
-      if (!smooth || firstPositioning || !(viewport > 0) || distance < 1 || distance > viewport * 1.5) {
+      if (!smooth || firstPositioning || !(viewport > 0) || distance < 1 || distance > viewport * MAX_GLIDE_VIEWPORTS) {
         write(rawTarget)
         return
       }
-      const startTime = performance.now()
-      const step = (timestamp: number) => {
-        const elapsed = Math.max(0, (Number.isFinite(timestamp) ? timestamp : performance.now()) - startTime)
-        const progress = Math.min(1, elapsed / SMOOTH_DURATION_MS)
-        const eased = 1 - (1 - progress) * (1 - progress)
+      const heading = target > start ? 1 : -1
+      const held = wasGliding === heading
+      const duration = held ? HELD_GLIDE_MS : GLIDE_MS
+      const moveTo = (elapsed: number) => {
+        const progress = Math.min(1, Math.max(0, elapsed) / duration)
         if (progress >= 1) {
           frameRef.current = 0
+          glidingRef.current = 0
+          setRestingPosition(container, null)
           write(target)
           return
         }
-        write(start + (target - start) * eased)
+        write(start + (target - start) * (held ? progress : easeOut(progress)))
         frameRef.current = window.requestAnimationFrame(step)
       }
-      frameRef.current = window.requestAnimationFrame(step)
+      // Frame timestamps only: another clock may run with an offset to them.
+      let startTime = -1
+      const step = (timestamp: number) => {
+        if (startTime < 0) startTime = timestamp - 2 * FRAME_MS
+        moveTo(timestamp - startTime)
+      }
+      glidingRef.current = heading
+      setRestingPosition(container, target)
+      moveTo(FRAME_MS)
     }
 
     if (direction === 'vertical') {

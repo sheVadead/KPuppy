@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook } from '@testing-library/preact'
 import { useScrollToFocused } from '../../src/hooks/useScrollToFocused'
+import { isScrolling, restingPosition } from '../../src/utils/glide'
 
 interface MockContainer {
   clientHeight: number
@@ -309,15 +310,16 @@ describe('useScrollToFocused', () => {
       }))
       container.querySelectorAll.mockReturnValue(items)
       const restore = () => { raf.mockRestore(); caf.mockRestore(); now.mockRestore() }
-      return { frames, container, restore }
+      const ref = { current: container as unknown as HTMLElement }
+      return { frames, container, ref, restore }
     }
 
     it('snaps on first positioning, then glides to the next item', () => {
-      const { frames, container, restore } = setup()
+      const { frames, container, ref, restore } = setup()
       try {
         const { rerender } = renderHook(
           ({ index }: { index: number }) => useScrollToFocused({
-            containerRef: { current: container as unknown as HTMLElement },
+            containerRef: ref,
             focusedIndex: index,
             itemSelector: '.item',
             direction: 'horizontal',
@@ -329,26 +331,59 @@ describe('useScrollToFocused', () => {
         expect(container.scrollLeft).toBe(700)
         expect(frames.length).toBe(0)
 
+        // The frame that shows the new focus already moves.
         rerender({ index: 5 })
-        expect(container.scrollLeft).toBe(700)
+        const first = container.scrollLeft
+        expect(first).toBeGreaterThan(740)
+        expect(first).toBeLessThan(800)
+        expect(restingPosition(container as unknown as HTMLElement, true)).toBe(950)
         expect(frames.length).toBe(1)
 
-        frames[0](1070) // half of 140 ms => ease-out 75 %
-        expect(container.scrollLeft).toBeCloseTo(700 + 250 * 0.75, 3)
-        frames[1](1140)
+        frames[0](1000)
+        expect(container.scrollLeft).toBeGreaterThan(first)
+        frames[1](1036.7) // 70 of 140 ms => ease-out 75 %
+        expect(container.scrollLeft).toBeCloseTo(700 + 250 * 0.75, 0)
+        frames[2](1140)
         expect(container.scrollLeft).toBe(950)
-        expect(frames.length).toBe(2)
+        expect(isScrolling(container as unknown as HTMLElement)).toBe(false)
+        expect(frames.length).toBe(3)
+      } finally {
+        restore()
+      }
+    })
+
+    it('moves at a constant speed while a key is held', () => {
+      const { frames, container, ref, restore } = setup()
+      try {
+        const { rerender } = renderHook(
+          ({ index }: { index: number }) => useScrollToFocused({
+            containerRef: ref,
+            focusedIndex: index,
+            itemSelector: '.item',
+            direction: 'horizontal',
+            smooth: true
+          }),
+          { initialProps: { index: 4 } }
+        )
+        rerender({ index: 5 })
+        rerender({ index: 6 })
+        frames[1](2000)
+        const a = container.scrollLeft
+        frames[2](2020)
+        const b = container.scrollLeft
+        frames[3](2040)
+        expect(container.scrollLeft - b).toBeCloseTo(b - a, 3)
       } finally {
         restore()
       }
     })
 
     it('keeps the focused item at a fixed offset when anchorOffset is set', () => {
-      const { frames, container, restore } = setup()
+      const { frames, container, ref, restore } = setup()
       try {
         const { rerender } = renderHook(
           ({ index }: { index: number }) => useScrollToFocused({
-            containerRef: { current: container as unknown as HTMLElement },
+            containerRef: ref,
             focusedIndex: index,
             itemSelector: '.item',
             direction: 'horizontal',
@@ -369,11 +404,11 @@ describe('useScrollToFocused', () => {
     })
 
     it('snaps for a jump longer than 1.5 viewports', () => {
-      const { frames, container, restore } = setup()
+      const { frames, container, ref, restore } = setup()
       try {
         const { rerender } = renderHook(
           ({ index }: { index: number }) => useScrollToFocused({
-            containerRef: { current: container as unknown as HTMLElement },
+            containerRef: ref,
             focusedIndex: index,
             itemSelector: '.item',
             direction: 'horizontal',

@@ -192,10 +192,12 @@
   width: 100%;
 }
 
-/* visibility, not display: a list that loads behind an open title must still be
-   able to measure itself, or it returns with a wrong grid and lost scroll. */
+/* Moved away, not display: a list that loads behind an open title must still be
+   able to measure itself, or it returns with a wrong grid and lost scroll.
+   Not visibility either: it is inherited, so opening and closing a title would
+   restyle and repaint every card. */
 .screen-base.is-hidden {
-  visibility: hidden;
+  transform: translateX(-2400px);
 }
 
 .screen-overlay {

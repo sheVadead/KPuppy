@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ComponentChildren, RefObject } from 'preact'
-import { useGlideScroll } from '../hooks/useGlideScroll'
+import { glideContent, isContentGliding, offsetWithin } from '../utils/glide'
+import { hidePlate, placePlate } from './FocusPlate'
 
 interface VirtualGridProps<T> {
   items: T[]
@@ -28,6 +29,8 @@ interface VirtualGridProps<T> {
 }
 
 const EDGE_PAD = 24
+/** While the content glides, rows are mounted a little later: the first frame stays light. */
+const GLIDE_SYNC_MS = 40
 /** Rows left below when the next page is requested. */
 const END_ROWS = 3
 
@@ -66,7 +69,6 @@ export function VirtualGrid<T>({
   // Whole rows, not pixels: scrolling re-renders the grid only when a row
   // enters or leaves the viewport, not on every animation frame.
   const [visibleRows, setVisibleRows] = useState({ first: 0, last: 2 })
-  const glideTo = useGlideScroll()
   const isEmpty = items.length === 0
 
   // Stale row height after a layout change makes totalHeight too small → sections overlap.
@@ -79,7 +81,7 @@ export function VirtualGrid<T>({
     const container = resolveScrollContainer(root, scrollContainerRef)
     if (!root || !container) return
     // The grid may start below other content of the same scroller.
-    const above = container.getBoundingClientRect().top - root.getBoundingClientRect().top
+    const above = container.scrollTop - offsetWithin(root, container).top
     const height = container.clientHeight || 800
     const first = Math.max(0, Math.floor(above / rowHeightRef.current))
     const last = Math.max(first + 1, Math.ceil((above + height) / rowHeightRef.current))
@@ -91,8 +93,16 @@ export function VirtualGrid<T>({
     if (!container) return
 
     let frame = 0
+    let timer = 0
     const onScroll = () => {
-      if (frame) return
+      if (frame || timer) return
+      if (isContentGliding(container)) {
+        timer = window.setTimeout(() => {
+          timer = 0
+          syncVisibleRows()
+        }, GLIDE_SYNC_MS)
+        return
+      }
       frame = window.requestAnimationFrame(() => {
         frame = 0
         syncVisibleRows()
@@ -105,6 +115,7 @@ export function VirtualGrid<T>({
     window.addEventListener('kpuppy-content-resize', onScroll)
     return () => {
       if (frame) window.cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
       container.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', onScroll)
       window.removeEventListener('kpuppy-content-resize', onScroll)
@@ -142,27 +153,52 @@ export function VirtualGrid<T>({
       return
     }
 
-    const cell = root.querySelector(`[data-category-index="${focusedIndex}"]`)
+    const cell = root.querySelector<HTMLElement>(`[data-category-index="${focusedIndex}"]`)
     if (!cell) return
-    const cellRect = cell.getBoundingClientRect()
+    const cellHeight = cell.offsetHeight
     const viewTop = container.scrollTop
-    const cellTop = cellRect.top - container.getBoundingClientRect().top + viewTop
+    const cellTop = offsetWithin(cell, container).top
     // Only a moving focus glides; first positioning and re-layout snap.
     const snap = previous.index < 0 || previous.index === focusedIndex
 
     if (anchorOffset !== undefined) {
-      glideTo(container, cellTop - anchorOffset, snap)
+      glideContent(container, cellTop - anchorOffset, snap)
     } else if (cellTop < viewTop + EDGE_PAD) {
-      glideTo(container, cellTop - EDGE_PAD, snap)
-    } else if (cellTop + cellRect.height > viewTop + container.clientHeight - EDGE_PAD) {
-      glideTo(container, cellTop + cellRect.height - container.clientHeight + EDGE_PAD, snap)
+      glideContent(container, cellTop - EDGE_PAD, snap)
+    } else if (cellTop + cellHeight > viewTop + container.clientHeight - EDGE_PAD) {
+      glideContent(container, cellTop + cellHeight - container.clientHeight + EDGE_PAD, snap)
     }
     // items.length is left out on purpose: an appended page must not pull a
     // list scrolled by the wheel back to the focused card.
-  }, [focusedIndex, itemsPerRow, rowHeight, isEmpty, cardWidth, scrollContainerRef, scrollToFocused, anchorOffset, glideTo])
+  }, [focusedIndex, itemsPerRow, rowHeight, isEmpty, cardWidth, scrollContainerRef, scrollToFocused, anchorOffset])
+
+  // Without dependencies: focus can leave the grid, and a card can change its size.
+  const plateRef = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    const container = resolveScrollContainer(root, scrollContainerRef)
+    const card = root && root.querySelector<HTMLElement>('.movie-card.focused')
+    const plate = container && container.querySelector<HTMLElement>('.focus-plate')
+    if (container && card && plate) {
+      const { left, top } = offsetWithin(card, container)
+      plateRef.current = plate
+      placePlate(plate, card, left, top, rootRef)
+    } else if (plateRef.current) {
+      hidePlate(plateRef.current, rootRef)
+    }
+  })
+  useEffect(() => () => {
+    if (plateRef.current) hidePlate(plateRef.current, rootRef)
+  }, [])
 
   const totalRows = Math.max(1, Math.ceil(items.length / itemsPerRow))
   const focusedRow = Math.floor(Math.max(0, Math.min(focusedIndex, items.length - 1)) / itemsPerRow)
+
+  // Cards arriving with a new row take their dark text when they are over the plate.
+  const rowMoveRef = useRef({ row: focusedRow, index: focusedIndex, moved: false })
+  if (rowMoveRef.current.index !== focusedIndex) {
+    rowMoveRef.current = { row: focusedRow, index: focusedIndex, moved: rowMoveRef.current.row !== focusedRow }
+  }
 
   const onEndReachedRef = useRef(onEndReached)
   onEndReachedRef.current = onEndReached
@@ -188,7 +224,7 @@ export function VirtualGrid<T>({
 
   return (
     <div
-      class="category-grid-container"
+      class={`category-grid-container${rowMoveRef.current.moved ? ' late-ink' : ''}`}
       ref={rootRef}
       style={{ height: `${totalHeight}px`, position: 'relative' }}
     >
@@ -196,12 +232,15 @@ export function VirtualGrid<T>({
         class={containerClass}
         style={{
           position: 'absolute',
-          top: `${startRow * rowHeight}px`,
+          top: 0,
           left: 0,
           right: 0,
           ...(cardWidth ? { '--card-width': `${cardWidth}px` } : {})
         }}
       >
+        {/* Stands in for the rows above. Moving the block of cards instead would repaint
+            the whole layer each time a row is mounted. */}
+        <span class="grid-spacer" key="spacer" style={{ height: `${startRow * rowHeight}px` }} />
         {visibleItems.map((item, index) => {
           const actualIndex = startIndex + index
           return (

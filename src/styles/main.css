@@ -30,8 +30,10 @@
   transition: opacity 180ms linear;
 }
 
+/* Lit at once: a half-transparent poster would let the focus plate shine through. */
 .home-shelf.active {
   opacity: 1;
+  transition: none;
 }
 
 /* Loaded without titles, or failed. */
@@ -58,6 +60,7 @@
 
 /* 12px around the cards is room for the focus plate. */
 .movie-grid {
+  position: relative;
   display: flex;
   overflow: hidden;
   padding: 12px 0;

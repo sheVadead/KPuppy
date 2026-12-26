@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'preact/hooks'
+import { FocusPlate } from '../components/FocusPlate'
 import { searchItems, getContentTypes, MovieItem, ContentType } from '../api/kinopub'
 import { getContentTypesCache, saveContentTypesCache } from '../storage'
 import { MovieCard } from '../components/MovieCard'
@@ -580,6 +581,7 @@ export function SearchScreen({
       )}
 
       <div class="search-results category-scroll" ref={resultsContainerRef}>
+        <FocusPlate />
         {loading && !hasResults && (
           <GridPlaceholder itemsPerRow={itemsPerRow} cardWidth={cardWidth} focused={resultsFocused} />
         )}

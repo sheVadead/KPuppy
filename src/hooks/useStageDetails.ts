@@ -11,8 +11,9 @@ interface StageDetailsState {
   done: boolean
 }
 
+/** An open title covers the screen (.screen-base in app.tsx). */
 function isHidden(element: Element | null): boolean {
-  return Boolean(element && window.getComputedStyle(element).visibility === 'hidden')
+  return Boolean(element && element.closest('.is-hidden'))
 }
 
 /**

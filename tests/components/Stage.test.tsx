@@ -168,11 +168,11 @@ describe('Stage', () => {
   it('does not load while hidden behind a title, and catches up on return', async () => {
     const box = document.createElement('div')
     document.body.appendChild(box)
-    box.style.visibility = 'hidden'
+    box.className = 'is-hidden'
     const view = render(ui(movie(1), { isActive: false }), { container: box })
     await wait(500)
     expect(kinopub.getItem).not.toHaveBeenCalled()
-    box.style.visibility = 'visible'
+    box.className = ''
     view.rerender(ui(movie(1), { isActive: true }))
     await wait(350)
     expect(kinopub.getItem).toHaveBeenCalledTimes(1)

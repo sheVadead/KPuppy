@@ -5,7 +5,8 @@ import { VirtualGrid } from '../components/VirtualGrid'
 import { GridMessage, GridPlaceholder } from '../components/GridStates'
 import { KeyHint } from '../components/KeyHint'
 import { useKeyboardNavigation, useGridLayout, createGridNavigationHandlers, KeyboardHandlers } from '../hooks'
-import { useGlideScroll } from '../hooks/useGlideScroll'
+import { glideContent, offsetWithin } from '../utils/glide'
+import { FocusPlate } from '../components/FocusPlate'
 import { useI18n } from '../i18n'
 import { isHistorySeriesType, splitHistoryItems } from '../utils/history'
 import { isPointerActive } from '../utils/pointerActivity'
@@ -93,7 +94,6 @@ export function HistoryScreen({
   const hubPlaceRef = useRef<HistoryScreenState>(DEFAULT_STATE)
   const onStateChangeRef = useRef(onStateChange)
   onStateChangeRef.current = onStateChange
-  const glideTo = useGlideScroll()
 
   const { series: hubSeries, movies: hubMovies } = useMemo(() => splitHistoryItems(hubItems || []), [hubItems])
 
@@ -241,15 +241,15 @@ export function HistoryScreen({
     const container = containerRef.current
     if (!container || !scrollWithFocus || status !== 'ready') return
     if (zone === 'actions') {
-      glideTo(container, 0)
+      glideContent(container, 0)
       return
     }
     if (zone !== 'series-all' && zone !== 'movies-all') return
-    const header = container.querySelector(`[data-history-section="${zone}"]`)
+    const header = container.querySelector<HTMLElement>(`[data-history-section="${zone}"]`)
     if (header) {
-      glideTo(container, container.scrollTop + header.getBoundingClientRect().top - container.getBoundingClientRect().top)
+      glideContent(container, offsetWithin(header, container).top)
     }
-  }, [zone, status, scrollWithFocus, glideTo])
+  }, [zone, status, scrollWithFocus])
 
   const askDelete = (item: HistoryItem | undefined) => {
     if (item) setConfirm({ item, choice: 'cancel', busy: false, failed: false })
@@ -477,6 +477,7 @@ export function HistoryScreen({
         </div>
       </div>
       <div class="category-scroll" ref={containerRef}>
+        <FocusPlate />
         {renderBody()}
         {loadingMore && <div class="category-loading-more">{t.loadingMore}</div>}
       </div>

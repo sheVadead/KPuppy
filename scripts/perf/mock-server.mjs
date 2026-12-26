@@ -81,6 +81,16 @@ function api(path, search) {
     const from = path.endsWith('serials') ? 500 : 501
     return { status: 200, items: Array.from({ length: 6 }, (_, i) => listItem(from + i * 2)) }
   }
+  const some = (base, count) => Array.from({ length: count }, (_, i) => listItem(base + i))
+  if (path === '/v1/bookmarks') return { status: 200, items: [{ id: 1, title: 'Папка', count: 40 }] }
+  if (path.startsWith('/v1/bookmarks/')) return { status: 200, items: some(700, 40), pagination: { current: 1, total: 1, total_items: 40, perpage: 40 } }
+  if (path === '/v1/collections/view') return { status: 200, items: some(800, 40) }
+  if (path === '/v1/collections') {
+    return { status: 200, items: some(900, 30).map(({ id, title, posters }) => ({ id, title, posters, count: 40 })), pagination: { current: 1, total: 1, total_items: 30, perpage: 30 } }
+  }
+  if (path === '/v1/history') {
+    return { status: 200, history: some(1000, 40).map(item => ({ item, media: { snumber: 1, number: 2, title: 'Серия' }, last_seen: 1700000000 })), pagination: { current: 1, total: 1, total_items: 40, perpage: 40 } }
+  }
   if (path.startsWith('/v1/items')) {
     const base = listBase(search) + (path.endsWith('fresh') ? 5000 : 0)
     return {

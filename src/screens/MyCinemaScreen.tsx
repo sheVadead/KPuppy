@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'preact/hooks'
+import { FocusPlate } from '../components/FocusPlate'
 import { getCountries, getGenres, getItem, Country, Genre, ItemDetails, MovieItem } from '../api/kinopub'
 import {
   CinemaFilters, CinemaMark, CinemaPaging, RATING_CHOICES, YEAR_RANGES,
@@ -113,7 +114,7 @@ function TicketArt({ item }: { item: MovieItem }) {
     <div class="cinema-ticket-art">
       {image
         ? <canvas ref={canvasRef} class="cinema-ticket-canvas" aria-hidden="true" />
-        : (!wide || ready) && <PosterImage src={poster} alt="" class="cinema-ticket-poster" loading="eager" />}
+        : (!wide || ready) && <PosterImage src={poster} alt="" class="cinema-ticket-poster" />}
     </div>
   )
 }
@@ -528,6 +529,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
       </div>
 
       <div class="section-scroll" ref={scrollRef}>
+        <FocusPlate />
         {!hasTicket && (
           <ScreenMessage
             key={status}

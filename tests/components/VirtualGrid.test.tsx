@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/preact'
+import { act, cleanup, fireEvent, render } from '@testing-library/preact'
 import { h } from 'preact'
+import { FocusPlate } from '../../src/components/FocusPlate'
 import { VirtualGrid } from '../../src/components/VirtualGrid'
 
 const ROW = 400
@@ -10,6 +11,14 @@ const items = Array.from({ length: 200 }, (_, i) => i)
 function mockLayout() {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900)
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(40 * ROW)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(368)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(190)
+  vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.parentElement
+  })
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+    return Math.floor(Number(this.getAttribute('data-category-index') || 0) / 5) * ROW
+  })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const scroller = document.querySelector('.category-scroll') as HTMLElement
     const index = this.getAttribute('data-category-index')
@@ -20,10 +29,11 @@ function mockLayout() {
 
 describe('VirtualGrid', () => {
   const renderItem = vi.fn((item: number, _index: number, focused: boolean) => (
-    <span class={focused ? 'on' : ''}>{item}</span>
+    <span class={`movie-card ${focused ? 'focused' : ''}`}>{item}</span>
   ))
   const ui = (props: Partial<Parameters<typeof VirtualGrid<number>>[0]> = {}) => (
     <div class="category-scroll">
+      <FocusPlate />
       <VirtualGrid
         items={items}
         focusedIndex={0}
@@ -47,25 +57,81 @@ describe('VirtualGrid', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+    delete (Element.prototype as Partial<Element>).animate
   })
 
-  it('glides one row down, but starts at the restored card at once', async () => {
+  /** jsdom has no Web Animations. */
+  function mockAnimate() {
+    const glides: Array<{ element: Element; from: string; easing: string; animation: Animation }> = []
+    Element.prototype.animate = function (this: Element, keyframes: unknown, options: unknown) {
+      const animation = { currentTime: 0, cancel: vi.fn(), onfinish: null } as unknown as Animation
+      glides.push({
+        element: this,
+        from: (keyframes as Array<{ transform: string }>)[0].transform,
+        easing: (options as KeyframeAnimationOptions).easing as string,
+        animation
+      })
+      return animation
+    }
+    return glides
+  }
+  const plate = () => document.querySelector('.focus-plate') as HTMLElement
+
+  it('glides one row down, but starts at the restored card at once', () => {
+    const glides = mockAnimate()
     const view = render(ui({ focusedIndex: 50 }))
     expect(scroller().scrollTop).toBe(10 * ROW)
 
     view.rerender(ui({ focusedIndex: 55 }))
-    expect(scroller().scrollTop).toBeLessThan(11 * ROW)
-    await waitFor(() => expect(scroller().scrollTop).toBe(11 * ROW))
+    expect(scroller().scrollTop).toBe(11 * ROW)
+    expect(glides.map(glide => glide.from)).toEqual([`translateY(${ROW}px)`])
+    expect(glides[0].element.classList.contains('category-grid-container')).toBe(true)
   })
 
-  it('lets a wheel gesture stop the glide', async () => {
+  it('keeps a held key at a constant speed, from where the content is', () => {
+    const glides = mockAnimate()
     const view = render(ui())
     view.rerender(ui({ focusedIndex: 5 }))
+    ;(glides[0].animation as { currentTime: number }).currentTime = 70
+    view.rerender(ui({ focusedIndex: 10 }))
+    // A quarter of the first row was left.
+    expect(glides[1].from).toBe(`translateY(${ROW * 1.25}px)`)
+    expect(glides[1].easing).toBe('linear')
+    expect(glides[0].animation.cancel).toHaveBeenCalled()
+  })
+
+  it('puts the plate on the final place of the focused card at once', () => {
+    mockAnimate()
+    const view = render(ui())
+    expect(scroller().classList.contains('plate-on')).toBe(true)
+    view.rerender(ui({ focusedIndex: 5 }))
+    expect(plate().style.transform).toBe(`translate(-10px, ${ROW - 10}px)`)
+    expect(plate().style.height).toBe('386px')
+
+    view.rerender(ui({ focusedIndex: -1 }))
+    expect(scroller().classList.contains('plate-on')).toBe(false)
+  })
+
+  it('never moves the block of mounted cards', async () => {
+    render(ui())
+    scroller().scrollTop = 10 * ROW
+    fireEvent.scroll(scroller())
+    await frames()
+    expect((document.querySelector('.category-grid') as HTMLElement).style.top).toMatch(/^0(px)?$/)
+    const first = document.querySelector('[data-category-index]') as HTMLElement
+    expect((document.querySelector('.grid-spacer') as HTMLElement).style.height)
+      .toBe(`${Number(first.getAttribute('data-category-index')) / 5 * ROW}px`)
+  })
+
+  it('lets a wheel gesture stop the glide', () => {
+    const glides = mockAnimate()
+    const view = render(ui())
+    view.rerender(ui({ focusedIndex: 5 }))
+    ;(glides[0].animation as { currentTime: number }).currentTime = 70
     fireEvent.wheel(scroller())
-    const stopped = scroller().scrollTop
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
-    expect(scroller().scrollTop).toBe(stopped)
-    expect(stopped).toBeLessThan(ROW)
+    // Stays where the content was seen.
+    expect(scroller().scrollTop).toBe(ROW * 0.75)
+    expect(glides[0].animation.cancel).toHaveBeenCalled()
   })
 
   it('does not scroll to a card focused by the pointer', () => {

@@ -26,6 +26,32 @@
   background: var(--lamp);
 }
 
+/* See FocusPlate.tsx. Its container has .plate-on while it is shown. No sibling selectors
+   here: with `~` Chrome 53 restyles the whole grid each time a row is mounted. */
+.focus-plate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  border-radius: 9px;
+  background: var(--lamp);
+  will-change: transform;
+}
+
+.plate-on > .focus-plate {
+  visibility: visible;
+}
+
+.plate-on .movie-card.focused::before {
+  content: none;
+}
+
+/* The card is still on its way to the plate (or leaving it) when focus changes. */
+.plate-on .late-ink .movie-card-title,
+.plate-on .late-ink .movie-card-ratings {
+  transition: color 0s linear 60ms;
+}
+
 .movie-card.focused {
   z-index: 10;
 }

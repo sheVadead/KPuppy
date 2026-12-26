@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks'
+import { FocusPlate } from '../components/FocusPlate'
 import { getBookmarkFolders, getBookmarkItems, createBookmarkFolder, deleteBookmarkFolder, removeFromBookmark, BookmarkFolder, MovieItem } from '../api/kinopub'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { CreateFolderDialog } from '../components/CreateFolderDialog'
@@ -376,6 +377,7 @@ export function BookmarksScreen({
 
       {showsGrid && (
         <div class="section-scroll" key={folder ? `items-${folder.id}` : 'folders'} ref={scrollRef}>
+          <FocusPlate />
           {folder ? (
             <PosterGrid
               items={items}

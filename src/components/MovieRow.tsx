@@ -236,7 +236,7 @@ function MovieRowView({
         position={focusedIndex === null ? undefined : focusedIndex + 1}
         total={total}
       />
-      <div class="movie-grid" ref={gridRef}>
+      <div class={`movie-grid${cardWindow && cardWindow.endPadding > 0 ? ' late-ink' : ''}`} ref={gridRef}>
         {/* Own compositor layer: scrolling moves it instead of repainting posters. */}
         <div class="movie-grid-track">
           <div class="movie-grid-spacer" style={{ width: `${windowStart * (cardWindow?.step || 0)}px` }} />

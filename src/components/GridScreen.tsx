@@ -1,5 +1,6 @@
 import { ComponentChildren, Ref, RefObject } from 'preact'
 import { VirtualGrid } from './VirtualGrid'
+import { FocusPlate } from './FocusPlate'
 import { GridPlaceholder } from './GridStates'
 
 interface GridScreenProps<T> {
@@ -90,6 +91,7 @@ export function GridScreen<T>({
       </div>
       <div class="category-body">
         <div class="category-scroll" ref={containerRef}>
+          <FocusPlate />
           {renderBody()}
           {footer}
         </div>

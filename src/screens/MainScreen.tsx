@@ -6,6 +6,8 @@ import { MovieRow } from '../components/MovieRow'
 import { Stage } from '../components/Stage'
 import { useKeyboardNavigation, useScrollToFocused, useWheelScroll, KEY_CODES } from '../hooks'
 import { LoadingState } from '../components/LoadingSpinner'
+import { FocusPlate, hidePlate, placePlate } from '../components/FocusPlate'
+import { isScrolling, offsetWithin, restingPosition } from '../utils/glide'
 import { isPointerActive } from '../utils/pointerActivity'
 import { useI18n } from '../i18n'
 import { Translations } from '../i18n/translations'
@@ -507,6 +509,37 @@ export function MainScreen({
     enabled: anyReady
   })
 
+  /**
+   * With the keys the plate stands on the resting place of the focused card while the
+   * shelves glide. After the wheel or under the pointer the card draws its own plate.
+   */
+  const plateRef = useRef<HTMLDivElement>(null)
+  const scrollWithFocusRef = useRef(scrollWithFocus)
+  scrollWithFocusRef.current = scrollWithFocus
+  const updatePlate = useCallback(() => {
+    const plate = plateRef.current
+    const container = rowsContainerRef.current
+    if (!plate || !container) return
+    const card = scrollWithFocusRef.current && !wheeledRef.current
+      ? container.querySelector<HTMLElement>('.home-shelf.active .movie-card.focused')
+      : null
+    const shelf = card && card.closest<HTMLElement>('.movie-grid')
+    if (!card || !shelf) {
+      hidePlate(plate, plateRef)
+      return
+    }
+    const inShelf = offsetWithin(card, shelf)
+    const inRows = offsetWithin(shelf, container)
+    placePlate(
+      plate,
+      card,
+      container.offsetLeft + inRows.left + inShelf.left - restingPosition(shelf, true),
+      container.offsetTop + inRows.top + inShelf.top - restingPosition(container, false),
+      plateRef
+    )
+  }, [])
+  useLayoutEffect(updatePlate)
+
   // Shelves that have their posters: from one screen above the viewport to one
   // below. Grows only; all of them if nothing is measurable.
   const [liveRows, setLiveRows] = useState({ from: focusedRow - 1, to: focusedRow + 2 })
@@ -557,15 +590,24 @@ export function MainScreen({
         )
       })
     }
-    const onWheel = () => { wheeledRef.current = true }
+    const onWheel = () => {
+      wheeledRef.current = true
+      updatePlate()
+    }
+    // A shelf can also move by itself, e.g. once the room after its last card is known.
+    const onAnyScroll = (event: Event) => {
+      if (!isScrolling(event.target as HTMLElement)) updatePlate()
+    }
+    container.addEventListener('scroll', onAnyScroll, true)
     container.addEventListener('scroll', onScroll)
     container.addEventListener('wheel', onWheel)
     return () => {
       if (frame) window.cancelAnimationFrame(frame)
       container.removeEventListener('scroll', onScroll)
       container.removeEventListener('wheel', onWheel)
+      container.removeEventListener('scroll', onAnyScroll, true)
     }
-  }, [anyReady, measureLiveRows])
+  }, [anyReady, measureLiveRows, updatePlate])
 
   // Build the remaining shelves one by one while no key is pressed (posters
   // still wait for liveRows), so that scrolling down does not have to.
@@ -604,6 +646,7 @@ export function MainScreen({
           />
         </div>
       )}
+      <FocusPlate plateRef={plateRef} />
       <div class="rows-container" ref={rowsContainerRef}>
         {anyReady && (
           <div class="rows-track">

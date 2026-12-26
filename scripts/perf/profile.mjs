@@ -72,7 +72,9 @@ const RECORDER = `(function () {
     requestAnimationFrame(frame);
     if (!log.on) return;
     var card = document.querySelector('.home-shelf.active .movie-card.focused') || document.querySelector('.category-grid .movie-card.focused, .side-menu-item.focused');
-    var box = card && card.getBoundingClientRect();
+    // Builds before v0.4.0 have no separate plate: there the card carries it, with a 8-10 px outset.
+    var plate = card && document.querySelector('.plate-on > .focus-plate');
+    var box = (plate || card) && (plate || card).getBoundingClientRect();
     log.frames.push({ t: t, now: performance.now(), x: box ? Math.round(box.left) : null, y: box ? Math.round(box.top) : null, text: card ? card.textContent.slice(0, 40) : '' });
   })(performance.now());
 })()`
@@ -99,7 +101,8 @@ function summarizeVisual({ keys, frames }) {
     reaction.push(changed.now - pressedAt)
     // How far the focus plate is thrown from its place before it comes back.
     const last = after[after.length - 1]
-    jump.push(Math.max(...after.map(frame => Math.abs(frame.x - last.x) + Math.abs(frame.y - last.y))))
+    const shown = after.slice(after.indexOf(changed))
+    jump.push(Math.max(...shown.map(frame => Math.abs(frame.x - last.x) + Math.abs(frame.y - last.y))))
     const rest = after.find((frame, i) => after.slice(i).every(next => next.x === last.x && next.y === last.y))
     settled.push(rest.now - pressedAt)
   })
