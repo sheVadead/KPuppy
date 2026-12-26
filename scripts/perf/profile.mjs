@@ -72,7 +72,7 @@ const RECORDER = `(function () {
     requestAnimationFrame(frame);
     if (!log.on) return;
     var card = document.querySelector('.home-shelf.active .movie-card.focused') || document.querySelector('.category-grid .movie-card.focused, .side-menu-item.focused');
-    // Builds before v0.4.0 have no separate plate: there the card carries it, with a 8-10 px outset.
+    // Builds before v0.3.1 have no separate plate: there the card carries it, with a 8-10 px outset.
     var plate = card && document.querySelector('.plate-on > .focus-plate');
     var box = (plate || card) && (plate || card).getBoundingClientRect();
     log.frames.push({ t: t, now: performance.now(), x: box ? Math.round(box.left) : null, y: box ? Math.round(box.top) : null, text: card ? card.textContent.slice(0, 40) : '' });

@@ -12,6 +12,13 @@ webOS rendering pipeline. Do not replace it with a normal full-resolution
 `<img>` or remove its preload/retry/canvas stages without explicit user scope
 and evidence from a real TV.
 
+Who it is for:
+
+- The owner is the only user of this app. Decide for their TV and habits; do not
+  spend effort on other audiences, migrations for other users or rollouts.
+- The repository and its releases are still public, so the rules below about
+  private data files stay in force.
+
 Project-wide performance rules:
 
 - Do not reduce visible metadata or content as a performance shortcut unless

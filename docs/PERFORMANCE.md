@@ -5,7 +5,7 @@ for humans and multiple coding agents: read it before profiling or changing a
 performance-sensitive path, and update it when a finding is confirmed, fixed,
 rejected, or superseded.
 
-Last updated: **2026-12-26**, release **v0.3.0** (redesign in v0.2.0, see [`REDESIGN.md`](REDESIGN.md)).
+Last updated: **2026-12-26**, release **v0.3.1** (redesign in v0.2.0, see [`REDESIGN.md`](REDESIGN.md)).
 
 ## 1. Product and platform constraints
 
@@ -55,9 +55,9 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 924 passing | `npm run test:run` |
-| Production bundle | 751.3 kB (after v0.3.0; about 86 kB of it are fonts) | Vite build output |
-| Production bundle, gzip | 271 kB (after v0.3.0) | Vite build output |
+| Automated tests | 924 passing (v0.3.1) | `npm run test:run` |
+| Production bundle | 751.3 kB (v0.3.1; about 86 kB of it are fonts) | Vite build output |
+| Production bundle, gzip | 271 kB (v0.3.1) | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
 | Continue Watching metadata concurrency | maximum 3 | worker pool in `enrichMovieItemsMeta` |
 | Player time UI updates | maximum 1 per displayed second | integer-second guard |
@@ -73,7 +73,7 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
-### After v0.3.0: remote-control response (fixes section 5, causes 1-6; not measured on a TV)
+### v0.3.1: remote-control response (fixes section 5, causes 1-6; not measured on a TV)
 
 | Area | Current design |
 | --- | --- |
@@ -267,7 +267,7 @@ Relevant code paths:
 
 ## 5. Open findings and priorities
 
-### Input lag and jerky focus: root causes (2026-12-26, v0.3.0; fixed after it, see section 4)
+### Input lag and jerky focus: root causes (2026-12-26, v0.3.0; fixed in v0.3.1, see section 4)
 
 Owner's report: a delay after a remote key, stutter, uneven movement. Measured with
 `npm run perf` (section 6) in **real Chromium 53** (webOS 4 engine) and in Chromium 159,

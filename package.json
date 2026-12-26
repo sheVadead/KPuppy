@@ -1,6 +1,6 @@
 {
   "name": "kpuppy",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "KinoPub client for LG webOS TV",
   "type": "module",
   "scripts": {
