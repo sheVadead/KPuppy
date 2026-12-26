@@ -1,3 +1,4 @@
+import { CinemaRatings } from '../components/CinemaRatings'
 import { Limit, clock, deadlines, fitsTime, durationMinutes, checkTimes } from '../utils/cinemaTime'
 import { CinemaDialog, CinemaMenu } from '../components/CinemaDialog'
 import { moods, Mood } from '../utils/cinema'
@@ -141,6 +142,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     return () => window.clearInterval(timer)
   }, [isActive, current?.id])
   const filters = useMemo(() => ({ ...session.filters, ...mood?.patch }), [session.filters, mood])
+  const [rating, setRating] = useState<{ item: MovieItem | null } | null>(null)
   const [menu, setMenu] = useState<CinemaMenu | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   const sessionRef = useRef(session)
@@ -396,6 +398,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     const base = session.filters
     setMenu({ title: t.cinMood, back: closeMenu, options: [
       { label: t.cinAny, checked: !mood, run: () => restart(base, null) },
+      { label: t.cinTaste + ' · ' + t.cinRatings, checked: mood?.personal, run: () => setRating({ item: null }) },
       ...moods(genres, t).map(choice => ({
         label: choice.name + ' · ' + choice.rule, checked: choice.name === mood?.name,
         run: () => {
@@ -462,10 +465,18 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
       setMenu({ title: cardTitleForLanguage(item.title, language), back: closeMenu, options: [
         ...(!isSeries ? [{ label: t.cinemaDetails, run: () => { closeMenu(); onSelectItem(item.id, item) } }] : []),
         { label: t.cinemaSeen, run: () => { closeMenu(); markCurrent('seen') } },
+        ...(!isSeries ? [{ label: t.cinRate, run: () => setRating({ item }) }] : []),
         { label: t.cinemaHide, run: () => { closeMenu(); markCurrent('hidden') } }
       ] })
     }
   }, [markCurrent, nextTicket, onPlay, onSelectItem, undoMark, session, pool, update, limit, timeLabel, confirm, language, closeMenu, isSeries, t])
+
+  const useTaste = (genre: Genre | null) => {
+    setRating(null)
+    restart(session.filters, genre ? {
+      personal: true, name: t.cinTaste, rule: genre.title, patch: { genreId: genre.id }
+    } : null)
+  }
 
   const others = useMemo(() => pool.filter(item => item.id !== currentId &&
     (!limit || fitsTime(session.durations[item.id], limit, now))), [pool, currentId, limit, session.durations, now])
@@ -624,7 +635,16 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
 
   return (
     <div class="section-screen my-cinema-screen">
-      {menu && <CinemaDialog key={menu.title} menu={menu} active={isActive} />}
+      {rating && (
+        <CinemaRatings item={rating.item} active={isActive} genres={genres}
+          explicitGenre={session.filters.genreId} back={() => setRating(null)} apply={useTaste}
+          changed={genre => {
+            if (mood?.personal) useTaste(genre && (!session.filters.genreId || session.filters.genreId === genre.id) ? genre : null)
+            else { setRating(null); closeMenu() }
+          }}
+        />
+      )}
+      {menu && !rating && <CinemaDialog key={menu.title} menu={menu} active={isActive} />}
       <div class="section-head">
         <h1 class="ui-title">{t.menuMyCinema}</h1>
         <div class="cinema-filters">
@@ -714,6 +734,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
               </div>
               <div class="cinema-ticket-stub">
                 <div class="cinema-ticket-number">{t.cinemaTicket} № {session.shown.length}</div>
+                {mood?.personal && <p class="cinema-end">{t.cinReason} · {mood.rule}</p>}
                 {endTime && <p class="cinema-end">{t.cinEnds} {endTime}</p>}
                 {ratings.map(rating => (
                   <div class="cinema-ticket-rating" key={rating.icon}>

@@ -73,6 +73,10 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
+### My Cinema 2.0, stage 3 (development)
+
+Account and rating reads are deferred until the ratings panel opens. Genre choice is local. Mock tests check rating, filtering, reset and account separation. Not measured on TV.
+
 ### My Cinema 2.0, stage 2 (development)
 
 Time limits opt into up to three sequential detail lookups per action. Tests cover early stop, unknown runtimes, midnight and the verified grid. No server duration filter assumed. Not measured on TV.

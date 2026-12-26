@@ -6,7 +6,7 @@ import { SearchScreen, SearchScreenState, DEFAULT_SEARCH_STATE } from './screens
 import { CategoryScreen, CategoryFilters, DEFAULT_CATEGORY_FILTERS } from './screens/CategoryScreen'
 import { BookmarksScreen } from './screens/BookmarksScreen'
 import { CollectionsScreen, CollectionsState } from './screens/CollectionsScreen'
-import { MyCinemaScreen } from './screens/MyCinemaScreen'
+import { MyCinemaScreen, resetMyCinemaSession } from './screens/MyCinemaScreen'
 import { HistoryScreen, HistoryScreenState } from './screens/HistoryScreen'
 import { LiveTVScreen } from './screens/LiveTVScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -283,6 +283,7 @@ export function App() {
 
   const handleLogout = useCallback(() => {
     clearTokens()
+    resetMyCinemaSession()
     playRequestRef.current = null
     screenFocusRef.current = {}
     sectionStateRef.current = {}

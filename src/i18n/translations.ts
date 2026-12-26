@@ -39,6 +39,17 @@ export interface Translations {
   cinNoTime: string
   cinCheck: string
   cinUnlimited: string
+  cinRate: string
+  cinLove: string
+  cinLike: string
+  cinDislike: string
+  cinRemove: string
+  cinTaste: string
+  cinRatings: string
+  cinReset: string
+  cinReason: string
+  cinNoTaste: string
+  cinGenreFirst: string
   cinemaType: string
   cinemaOpen: string
   cinemaDetails: string
@@ -364,6 +375,17 @@ export interface Translations {
 }
 
 const en: Translations = {
+  cinGenreFirst: 'Your genre filter takes priority',
+  cinNoTaste: 'No favourite genre yet. Rate films under More.',
+  cinReason: 'Based on your ratings',
+  cinReset: 'Clear all ratings?',
+  cinRatings: 'My ratings',
+  cinTaste: 'My taste',
+  cinRemove: 'Remove rating',
+  cinDislike: 'Disliked it',
+  cinLike: 'Liked it',
+  cinLove: 'Love it',
+  cinRate: 'Rate film',
   cinUnlimited: 'No time limit',
   cinCheck: 'Check more',
   cinNoTime: 'No film fits in this batch',
@@ -692,6 +714,17 @@ const en: Translations = {
 }
 
 const ru: Translations = {
+  cinGenreFirst: 'Приоритет у выбранного вами жанра',
+  cinNoTaste: 'Пока нет любимого жанра. Оценивайте фильмы в меню «Ещё».',
+  cinReason: 'По вашим оценкам',
+  cinReset: 'Удалить все оценки?',
+  cinRatings: 'Мои оценки',
+  cinTaste: 'По моему вкусу',
+  cinRemove: 'Снять оценку',
+  cinDislike: 'Не понравилось',
+  cinLike: 'Понравилось',
+  cinLove: 'Люблю',
+  cinRate: 'Оценить фильм',
   cinUnlimited: 'Без ограничения',
   cinCheck: 'Проверить ещё',
   cinNoTime: 'В этой партии нет подходящих фильмов',
@@ -1020,6 +1053,17 @@ const ru: Translations = {
 }
 
 const de: Translations = {
+  cinGenreFirst: 'Dein Genrefilter hat Vorrang',
+  cinNoTaste: 'Noch kein Lieblingsgenre. Filme unter „Mehr“ bewerten.',
+  cinReason: 'Nach deinen Bewertungen',
+  cinReset: 'Alle Bewertungen löschen?',
+  cinRatings: 'Meine Bewertungen',
+  cinTaste: 'Mein Geschmack',
+  cinRemove: 'Bewertung entfernen',
+  cinDislike: 'Gefällt mir nicht',
+  cinLike: 'Gefällt mir',
+  cinLove: 'Lieblingsfilm',
+  cinRate: 'Film bewerten',
   cinUnlimited: 'Ohne Zeitlimit',
   cinCheck: 'Weitere prüfen',
   cinNoTime: 'Kein passender Film in dieser Runde',
@@ -1348,6 +1392,17 @@ const de: Translations = {
 }
 
 const uk: Translations = {
+  cinGenreFirst: 'Пріоритет має вибраний вами жанр',
+  cinNoTaste: 'Улюбленого жанру поки немає. Оцінюйте фільми в меню «Ще».',
+  cinReason: 'За вашими оцінками',
+  cinReset: 'Видалити всі оцінки?',
+  cinRatings: 'Мої оцінки',
+  cinTaste: 'На мій смак',
+  cinRemove: 'Прибрати оцінку',
+  cinDislike: 'Не сподобалось',
+  cinLike: 'Сподобалось',
+  cinLove: 'Люблю',
+  cinRate: 'Оцінити фільм',
   cinUnlimited: 'Без обмежень',
   cinCheck: 'Перевірити ще',
   cinNoTime: 'У цій групі немає відповідних фільмів',

@@ -7,7 +7,7 @@ import * as kinopub from '../../src/api/kinopub'
 import * as cinema from '../../src/api/myCinema'
 
 vi.mock('../../src/api/kinopub', () => ({
-  getItems: vi.fn(), getItem: vi.fn(), getGenres: vi.fn(), getCountries: vi.fn()
+  getUser: vi.fn(), getItems: vi.fn(), getItem: vi.fn(), getGenres: vi.fn(), getCountries: vi.fn()
 }))
 vi.mock('../../src/api/myCinema', async importOriginal => ({
   ...(await importOriginal<typeof cinema>()),
@@ -278,5 +278,34 @@ describe('MyCinemaScreen', () => {
     await waitFor(() => expect(title()).toBe('Film 3'))
     expect(kinopub.getItem).toHaveBeenCalledTimes(3)
     expect(document.querySelectorAll('.movie-card')).toHaveLength(1)
+  })
+
+  it('rates locally, enables favourite genre and confirms a reset', async () => {
+    vi.mocked(kinopub.getUser).mockResolvedValue({ username: 'alice' } as kinopub.User)
+    vi.mocked(kinopub.getItem).mockImplementation(async id => ({
+      ...movie(id), directors: [], genres: [{ id: 7, type: 'movie', title: 'Drama' }], actors: [], countries: []
+    }))
+    show()
+    await waitFor(() => expect(title()).toBeTruthy())
+    fireEvent.click(screen.getByText('More'))
+    fireEvent.click(screen.getByText('Rate film'))
+    fireEvent.click(await screen.findByText('Love it'))
+    expect(cinema.getCinemaMarks()).toEqual({})
+    fireEvent.click(screen.getByText('Mood'))
+    fireEvent.click(screen.getByText('My taste · My ratings'))
+    fireEvent.click(await screen.findByText('My taste · Drama'))
+    await waitFor(() => expect(title()).toBeTruthy())
+    expect(vi.mocked(cinema.drawCinemaItems).mock.calls[1][0].genreId).toBe(7)
+    expect(cinema.getCinemaFilters().genreId).toBeNull()
+    fireEvent.click(screen.getByText('My taste'))
+    fireEvent.click(screen.getByText('My taste · My ratings'))
+    fireEvent.click(await screen.findByText('Clear all ratings?'))
+    press(ENTER)
+    expect(screen.getByText('My ratings · 1')).toBeDefined()
+    fireEvent.click(screen.getByText('Clear all ratings?'))
+    press(DOWN)
+    press(ENTER)
+    await waitFor(() => expect(vi.mocked(cinema.drawCinemaItems).mock.calls[2][0].genreId).toBeNull())
+    expect(screen.getByText('Mood')).toBeDefined()
   })
 })

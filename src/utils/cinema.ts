@@ -4,6 +4,7 @@ import type { Translations } from '../i18n'
 
 export interface Mood {
   name: string
+  personal?: boolean
   rule: string
   patch: Partial<CinemaFilters>
 }
