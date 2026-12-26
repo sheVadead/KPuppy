@@ -291,3 +291,31 @@
   line-height: 28px;
   font-weight: 600;
 }
+
+.cinema-ballot {
+  display: flex;
+  align-items: flex-start;
+}
+
+.cinema-ballot img {
+  flex: none;
+  width: 200px;
+  height: 300px;
+  margin-right: 28px;
+  object-fit: cover;
+}
+
+.cinema-ballot-plot,
+.cinema-ballot h3 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.cinema-ballot-plot {
+  margin-top: 16px;
+  font-size: 24px;
+  line-height: 32px;
+  -webkit-line-clamp: 6;
+}

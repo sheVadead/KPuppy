@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useKeyboardNavigation } from '../hooks'
 import { isPointerActive } from '../utils/pointerActivity'
@@ -5,6 +6,7 @@ import { isPointerActive } from '../utils/pointerActivity'
 export interface CinemaMenu {
   title: string
   hint?: string
+  content?: ComponentChildren
   options: { label: string; run: () => void; checked?: boolean }[]
   back: () => void
 }
@@ -32,6 +34,7 @@ export function CinemaDialog({ menu, active }: { menu: CinemaMenu; active: boole
       <div class="ui-dialog" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
         <h2 class="ui-dialog-title">{menu.title}</h2>
         {menu.hint && <p class="ui-hint">{menu.hint}</p>}
+        {menu.content}
         <div class="cinema-choices" ref={list}>
           {menu.options.map((option, i) => (
             <button type="button" key={i}

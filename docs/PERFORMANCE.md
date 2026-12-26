@@ -73,6 +73,10 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
+### My Cinema 2.0, stage 4 (development)
+
+A round samples up to ten available tickets in memory. Screen tests check one catalog draw, handoff, intersection, restart and cancellation. Not measured on TV.
+
 ### My Cinema 2.0, stage 3 (development)
 
 Account and rating reads are deferred until the ratings panel opens. Genre choice is local. Mock tests check rating, filtering, reset and account separation. Not measured on TV.

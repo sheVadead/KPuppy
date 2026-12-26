@@ -50,6 +50,18 @@ export interface Translations {
   cinReason: string
   cinNoTaste: string
   cinGenreFirst: string
+  cinPair: string
+  cinViewer: string
+  cinYes: string
+  cinSkip: string
+  cinPass: string
+  cinReady: string
+  cinMatches: string
+  cinNone: string
+  cinRandom: string
+  cinAgain: string
+  cinLeave: string
+  cinExit: string
   cinemaType: string
   cinemaOpen: string
   cinemaDetails: string
@@ -375,6 +387,18 @@ export interface Translations {
 }
 
 const en: Translations = {
+  cinExit: 'End round',
+  cinLeave: 'End round and discard votes?',
+  cinAgain: 'New round',
+  cinRandom: 'Pick a random match',
+  cinNone: 'No matches this time',
+  cinMatches: 'Matches',
+  cinReady: 'Ready',
+  cinPass: 'Pass the remote',
+  cinSkip: 'Pass',
+  cinYes: 'Want to watch',
+  cinViewer: 'Viewer',
+  cinPair: 'Choose together',
   cinGenreFirst: 'Your genre filter takes priority',
   cinNoTaste: 'No favourite genre yet. Rate films under More.',
   cinReason: 'Based on your ratings',
@@ -714,6 +738,18 @@ const en: Translations = {
 }
 
 const ru: Translations = {
+  cinExit: 'Завершить раунд',
+  cinLeave: 'Выйти и сбросить голоса?',
+  cinAgain: 'Новый раунд',
+  cinRandom: 'Случайный из совпадений',
+  cinNone: 'Совпадений пока нет',
+  cinMatches: 'Совпадения',
+  cinReady: 'Начать',
+  cinPass: 'Передайте пульт',
+  cinSkip: 'Пропустить',
+  cinYes: 'Хочу смотреть',
+  cinViewer: 'Зритель',
+  cinPair: 'Выбрать вдвоём',
   cinGenreFirst: 'Приоритет у выбранного вами жанра',
   cinNoTaste: 'Пока нет любимого жанра. Оценивайте фильмы в меню «Ещё».',
   cinReason: 'По вашим оценкам',
@@ -1053,6 +1089,18 @@ const ru: Translations = {
 }
 
 const de: Translations = {
+  cinExit: 'Runde beenden',
+  cinLeave: 'Runde beenden und Stimmen löschen?',
+  cinAgain: 'Neue Runde',
+  cinRandom: 'Zufälliger Treffer',
+  cinNone: 'Keine Treffer',
+  cinMatches: 'Treffer',
+  cinReady: 'Bereit',
+  cinPass: 'Fernbedienung weitergeben',
+  cinSkip: 'Überspringen',
+  cinYes: 'Ansehen',
+  cinViewer: 'Person',
+  cinPair: 'Zu zweit wählen',
   cinGenreFirst: 'Dein Genrefilter hat Vorrang',
   cinNoTaste: 'Noch kein Lieblingsgenre. Filme unter „Mehr“ bewerten.',
   cinReason: 'Nach deinen Bewertungen',
@@ -1392,6 +1440,18 @@ const de: Translations = {
 }
 
 const uk: Translations = {
+  cinExit: 'Завершити раунд',
+  cinLeave: 'Вийти й скинути голоси?',
+  cinAgain: 'Новий раунд',
+  cinRandom: 'Випадковий зі збігів',
+  cinNone: 'Збігів поки немає',
+  cinMatches: 'Збіги',
+  cinReady: 'Почати',
+  cinPass: 'Передайте пульт',
+  cinSkip: 'Пропустити',
+  cinYes: 'Хочу дивитися',
+  cinViewer: 'Глядач',
+  cinPair: 'Вибрати вдвох',
   cinGenreFirst: 'Пріоритет має вибраний вами жанр',
   cinNoTaste: 'Улюбленого жанру поки немає. Оцінюйте фільми в меню «Ще».',
   cinReason: 'За вашими оцінками',

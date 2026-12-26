@@ -1,3 +1,4 @@
+import { CinemaPair } from '../components/CinemaPair'
 import { CinemaRatings } from '../components/CinemaRatings'
 import { Limit, clock, deadlines, fitsTime, durationMinutes, checkTimes } from '../utils/cinemaTime'
 import { CinemaDialog, CinemaMenu } from '../components/CinemaDialog'
@@ -31,7 +32,7 @@ interface MyCinemaScreenProps {
 
 type FocusArea = 'filter' | 'ticket' | 'grid'
 type FilterKind = 'type' | 'genre' | 'country' | 'years' | 'rating'
-type TicketAction = 'watch' | 'details' | 'next' | 'previous' | 'more' | 'undo'
+type TicketAction = 'watch' | 'details' | 'next' | 'previous' | 'more' | 'pair' | 'undo'
 
 const FILTER_KINDS: FilterKind[] = ['type', 'genre', 'country', 'years', 'rating']
 /** Draw more in the background when this few titles have not been on the ticket. */
@@ -142,6 +143,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     return () => window.clearInterval(timer)
   }, [isActive, current?.id])
   const filters = useMemo(() => ({ ...session.filters, ...mood?.patch }), [session.filters, mood])
+  const [pair, setPair] = useState(false)
   const [rating, setRating] = useState<{ item: MovieItem | null } | null>(null)
   const [menu, setMenu] = useState<CinemaMenu | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -436,6 +438,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
       list.push({ id: 'next', label: t.cinemaNext })
       if (session.cursor > 0) list.push({ id: 'previous', label: t.cinPrev })
       list.push({ id: 'more', label: t.cinOptions })
+      if (!isSeries) list.push({ id: 'pair', label: t.cinPair })
     }
     if (current && lastMarked) list.push({ id: 'undo', label: t.cinemaUndo })
     return list
@@ -461,6 +464,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
         if (!cursor) setActionIndex(1)
       }
     }
+    if (id === 'pair') setPair(true)
     if (id === 'more') {
       setMenu({ title: cardTitleForLanguage(item.title, language), back: closeMenu, options: [
         ...(!isSeries ? [{ label: t.cinemaDetails, run: () => { closeMenu(); onSelectItem(item.id, item) } }] : []),
@@ -587,7 +591,7 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
     }
   }, [filterCount, focusArea, onTicket, dropdownIndex, options, filterIndex, others, status, focusedAction, actions, focusedCard, itemsPerRow, applyFilters, openDropdown, runAction, draw, toFilters, onNavigateToMenu, onSelectItem])
 
-  useKeyboardNavigation(messageActive ? forwardKeys(messageKeys) : handlers, isActive && !menu)
+  useKeyboardNavigation(messageActive ? forwardKeys(messageKeys) : handlers, isActive && !menu && !pair)
 
   const ready = details && details.id === currentId ? details : null
   const minutes = isSeries ? 0 : ready ? durationMinutes(ready) : current ? session.durations[current.id] || 0 : 0
@@ -635,6 +639,18 @@ export function MyCinemaScreen({ onSelectItem, onPlay, onNavigateToMenu, isActiv
 
   return (
     <div class="section-screen my-cinema-screen">
+      {pair && current && (
+        <CinemaPair active={isActive} films={[current, ...others]}
+          close={() => setPair(false)}
+          filters={() => { setPair(false); toFilters() }}
+          select={film => {
+            setPair(false)
+            if (film.id !== current.id) showTicket(film)
+            setActionIndex(0)
+            setScrollWithFocus(true)
+          }}
+        />
+      )}
       {rating && (
         <CinemaRatings item={rating.item} active={isActive} genres={genres}
           explicitGenre={session.filters.genreId} back={() => setRating(null)} apply={useTaste}
