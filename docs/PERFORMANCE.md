@@ -73,6 +73,13 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
+### After v0.2.0: subtitle settings and default tracks (new feature, not an optimization)
+
+The overlay keeps its single 100 ms timer; a shift is subtracted from the time before the
+same binary search, so cues are not rebuilt. The style is a set of CSS classes. Each
+change writes one `localStorage` entry (shifts: newest 200 kept), also while a key is held.
+Default tracks are resolved from local settings, with no extra request. Not measured on a TV.
+
 ### v0.2.0: redesign (new UI; not measured on a TV)
 
 Costs were kept down as follows. All numbers are proxies: desktop Chromium with

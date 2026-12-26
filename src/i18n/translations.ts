@@ -266,6 +266,37 @@ export interface Translations {
   playerErrorNetwork: string
   playerErrorFormat: string
   playerErrorUnknown: string
+  subtitlesTrack: string
+  subtitlesLook: string
+  subtitlesSample: string
+  subtitlesSize: string
+  subtitlesSizeSmall: string
+  subtitlesSizeNormal: string
+  subtitlesSizeLarge: string
+  subtitlesSizeHuge: string
+  subtitlesColor: string
+  subtitlesColorWhite: string
+  subtitlesColorYellow: string
+  subtitlesColorGrey: string
+  subtitlesBackground: string
+  subtitlesBackgroundNone: string
+  subtitlesBackgroundNormal: string
+  subtitlesBackgroundSolid: string
+  subtitlesPosition: string
+  subtitlesPositionLow: string
+  subtitlesPositionNormal: string
+  subtitlesPositionHigh: string
+  subtitlesPositionHigher: string
+  subtitlesShift: string
+  subtitlesShiftMain: string
+  subtitlesShiftAdditional: string
+  subtitlesShiftNone: string
+  subtitlesLater: string
+  subtitlesEarlier: string
+  trackAlways: string
+  defaultAudio: string
+  defaultAudioFirst: string
+  defaultSubtitles: string
 
   // area:catalog
   catalogFilters: string
@@ -545,6 +576,37 @@ const en: Translations = {
   playerErrorNetwork: 'No connection to the video server. Check the internet and try again.',
   playerErrorFormat: 'The TV could not play this video. Try again or pick another quality.',
   playerErrorUnknown: 'Something went wrong during playback. Try again.',
+  subtitlesTrack: 'Track',
+  subtitlesLook: 'Settings',
+  subtitlesSample: 'This is how subtitles will look',
+  subtitlesSize: 'Size',
+  subtitlesSizeSmall: 'Small',
+  subtitlesSizeNormal: 'Normal',
+  subtitlesSizeLarge: 'Large',
+  subtitlesSizeHuge: 'Very large',
+  subtitlesColor: 'Colour',
+  subtitlesColorWhite: 'White',
+  subtitlesColorYellow: 'Yellow',
+  subtitlesColorGrey: 'Grey',
+  subtitlesBackground: 'Background',
+  subtitlesBackgroundNone: 'None',
+  subtitlesBackgroundNormal: 'Translucent',
+  subtitlesBackgroundSolid: 'Solid',
+  subtitlesPosition: 'Position',
+  subtitlesPositionLow: 'Lowest',
+  subtitlesPositionNormal: 'Low',
+  subtitlesPositionHigh: 'Higher',
+  subtitlesPositionHigher: 'Highest',
+  subtitlesShift: 'Timing',
+  subtitlesShiftMain: 'Main timing',
+  subtitlesShiftAdditional: 'Additional timing',
+  subtitlesShiftNone: 'No shift',
+  subtitlesLater: 's later',
+  subtitlesEarlier: 's earlier',
+  trackAlways: 'Use for all titles',
+  defaultAudio: 'Default audio',
+  defaultAudioFirst: 'First available',
+  defaultSubtitles: 'Default subtitles',
 
   // area:catalog
   catalogFilters: 'Filters',
@@ -824,6 +886,37 @@ const ru: Translations = {
   playerErrorNetwork: 'Нет связи с видеосервером. Проверьте интернет и попробуйте ещё раз.',
   playerErrorFormat: 'Телевизор не смог воспроизвести это видео. Попробуйте ещё раз или выберите другое качество.',
   playerErrorUnknown: 'Во время воспроизведения что-то пошло не так. Попробуйте ещё раз.',
+  subtitlesTrack: 'Дорожка',
+  subtitlesLook: 'Настройка',
+  subtitlesSample: 'Так будут выглядеть субтитры',
+  subtitlesSize: 'Размер',
+  subtitlesSizeSmall: 'Мелкий',
+  subtitlesSizeNormal: 'Обычный',
+  subtitlesSizeLarge: 'Крупный',
+  subtitlesSizeHuge: 'Очень крупный',
+  subtitlesColor: 'Цвет',
+  subtitlesColorWhite: 'Белый',
+  subtitlesColorYellow: 'Жёлтый',
+  subtitlesColorGrey: 'Серый',
+  subtitlesBackground: 'Фон',
+  subtitlesBackgroundNone: 'Без фона',
+  subtitlesBackgroundNormal: 'Полупрозрачный',
+  subtitlesBackgroundSolid: 'Плотный',
+  subtitlesPosition: 'Положение',
+  subtitlesPositionLow: 'У самого края',
+  subtitlesPositionNormal: 'Внизу',
+  subtitlesPositionHigh: 'Выше',
+  subtitlesPositionHigher: 'Ещё выше',
+  subtitlesShift: 'Сдвиг',
+  subtitlesShiftMain: 'Сдвиг главных',
+  subtitlesShiftAdditional: 'Сдвиг доп.',
+  subtitlesShiftNone: 'Без сдвига',
+  subtitlesLater: 'с позже',
+  subtitlesEarlier: 'с раньше',
+  trackAlways: 'Включать везде',
+  defaultAudio: 'Озвучка по умолчанию',
+  defaultAudioFirst: 'Первая в списке',
+  defaultSubtitles: 'Субтитры по умолчанию',
 
   // area:catalog
   catalogFilters: 'Фильтры',
@@ -1103,6 +1196,37 @@ const de: Translations = {
   playerErrorNetwork: 'Keine Verbindung zum Videoserver. Prüfe das Internet und versuche es erneut.',
   playerErrorFormat: 'Der Fernseher konnte dieses Video nicht abspielen. Versuche es erneut oder wähle eine andere Qualität.',
   playerErrorUnknown: 'Bei der Wiedergabe ist etwas schiefgelaufen. Versuche es erneut.',
+  subtitlesTrack: 'Spur',
+  subtitlesLook: 'Anpassen',
+  subtitlesSample: 'So sehen die Untertitel aus',
+  subtitlesSize: 'Größe',
+  subtitlesSizeSmall: 'Klein',
+  subtitlesSizeNormal: 'Normal',
+  subtitlesSizeLarge: 'Groß',
+  subtitlesSizeHuge: 'Sehr groß',
+  subtitlesColor: 'Farbe',
+  subtitlesColorWhite: 'Weiß',
+  subtitlesColorYellow: 'Gelb',
+  subtitlesColorGrey: 'Grau',
+  subtitlesBackground: 'Hintergrund',
+  subtitlesBackgroundNone: 'Keiner',
+  subtitlesBackgroundNormal: 'Halbtransparent',
+  subtitlesBackgroundSolid: 'Deckend',
+  subtitlesPosition: 'Position',
+  subtitlesPositionLow: 'Ganz unten',
+  subtitlesPositionNormal: 'Unten',
+  subtitlesPositionHigh: 'Höher',
+  subtitlesPositionHigher: 'Noch höher',
+  subtitlesShift: 'Versatz',
+  subtitlesShiftMain: 'Versatz Haupt',
+  subtitlesShiftAdditional: 'Versatz zusätzl.',
+  subtitlesShiftNone: 'Kein Versatz',
+  subtitlesLater: 's später',
+  subtitlesEarlier: 's früher',
+  trackAlways: 'Für alle Titel',
+  defaultAudio: 'Standard-Tonspur',
+  defaultAudioFirst: 'Erste verfügbare',
+  defaultSubtitles: 'Standard-Untertitel',
 
   // area:catalog
   catalogFilters: 'Filter',
@@ -1382,6 +1506,37 @@ const uk: Translations = {
   playerErrorNetwork: 'Немає зв’язку з відеосервером. Перевірте інтернет і спробуйте ще раз.',
   playerErrorFormat: 'Телевізор не зміг відтворити це відео. Спробуйте ще раз або виберіть іншу якість.',
   playerErrorUnknown: 'Під час відтворення щось пішло не так. Спробуйте ще раз.',
+  subtitlesTrack: 'Доріжка',
+  subtitlesLook: 'Налаштування',
+  subtitlesSample: 'Такий вигляд матимуть субтитри',
+  subtitlesSize: 'Розмір',
+  subtitlesSizeSmall: 'Дрібний',
+  subtitlesSizeNormal: 'Звичайний',
+  subtitlesSizeLarge: 'Великий',
+  subtitlesSizeHuge: 'Дуже великий',
+  subtitlesColor: 'Колір',
+  subtitlesColorWhite: 'Білий',
+  subtitlesColorYellow: 'Жовтий',
+  subtitlesColorGrey: 'Сірий',
+  subtitlesBackground: 'Тло',
+  subtitlesBackgroundNone: 'Без тла',
+  subtitlesBackgroundNormal: 'Напівпрозоре',
+  subtitlesBackgroundSolid: 'Щільне',
+  subtitlesPosition: 'Розташування',
+  subtitlesPositionLow: 'Біля краю',
+  subtitlesPositionNormal: 'Внизу',
+  subtitlesPositionHigh: 'Вище',
+  subtitlesPositionHigher: 'Ще вище',
+  subtitlesShift: 'Зсув',
+  subtitlesShiftMain: 'Зсув головних',
+  subtitlesShiftAdditional: 'Зсув дод.',
+  subtitlesShiftNone: 'Без зсуву',
+  subtitlesLater: 'с пізніше',
+  subtitlesEarlier: 'с раніше',
+  trackAlways: 'Вмикати всюди',
+  defaultAudio: 'Озвучення за замовчуванням',
+  defaultAudioFirst: 'Перше у списку',
+  defaultSubtitles: 'Субтитри за замовчуванням',
 
   // area:catalog
   catalogFilters: 'Фільтри',

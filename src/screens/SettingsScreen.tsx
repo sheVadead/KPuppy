@@ -1,11 +1,20 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'preact/hooks'
 import { getDeviceInfo, updateDeviceSettings, DeviceSettings, SelectOption } from '../api/kinopub'
 import { getLocalSettings, saveLocalSettings, VideoQuality, PlayerType } from '../storage'
+import type { DefaultAudio, SavedSubtitlePreference } from '../storage'
 import { applyPreferredDeviceDefaults } from '../preferredDefaults'
 import { LoadingSpinner } from '../components/LoadingSpinner'
 import { useKeyboardNavigation } from '../hooks'
 import { useI18n, Language } from '../i18n'
 import { isPointerActive } from '../utils/pointerActivity'
+import {
+  COMMON_AUDIO_DEFAULTS,
+  COMMON_SUBTITLE_DEFAULTS,
+  defaultAudioLabel,
+  defaultSubtitlesLabel,
+  sameDefaultAudio,
+  sameDefaultSubtitles
+} from '../utils/trackDefaults'
 import '../styles/sections.css'
 import '../styles/settings.css'
 
@@ -48,6 +57,8 @@ const ALL_SETTINGS: SettingItem[] = [
   { id: 'applyRecommended', labelKey: 'applyRecommendedSettings', type: 'action', section: 'client' },
   { id: 'quality', labelKey: 'quality', type: 'select', section: 'local' },
   { id: 'player', labelKey: 'player', type: 'select', section: 'local' },
+  { id: 'defaultAudio', labelKey: 'defaultAudio', type: 'select', section: 'local' },
+  { id: 'defaultSubtitles', labelKey: 'defaultSubtitles', type: 'select', section: 'local' },
   { id: 'showContinueWatching', labelKey: 'showContinueWatching', type: 'toggle', section: 'local' },
   { id: 'pinSideMenu', labelKey: 'pinSideMenu', type: 'toggle', section: 'local' },
   { id: 'language', labelKey: 'language', type: 'language', section: 'local' },
@@ -66,6 +77,23 @@ export function SettingsScreen({ onNavigateToMenu, isActive }: SettingsScreenPro
   const [playerType, setPlayerType] = useState<PlayerType>(() => getLocalSettings().playerType)
   const [showContinueWatching, setShowContinueWatching] = useState<boolean>(() => getLocalSettings().showContinueWatching)
   const [pinSideMenu, setPinSideMenu] = useState<boolean>(() => getLocalSettings().pinSideMenu)
+  const [defaultAudio, setDefaultAudio] = useState<DefaultAudio | null>(() => getLocalSettings().defaultAudio || null)
+  const [defaultSubtitles, setDefaultSubtitles] = useState<SavedSubtitlePreference | null>(
+    () => getLocalSettings().defaultSubtitles || null
+  )
+  /** The common choices, and the one made in the player if it is not among them. */
+  const [audioChoices] = useState<Array<DefaultAudio | null>>(() => [
+    null,
+    ...COMMON_AUDIO_DEFAULTS,
+    ...(defaultAudio && !COMMON_AUDIO_DEFAULTS.some(choice => sameDefaultAudio(choice, defaultAudio)) ? [defaultAudio] : [])
+  ])
+  const [subtitleChoices] = useState<Array<SavedSubtitlePreference | null>>(() => [
+    null,
+    ...COMMON_SUBTITLE_DEFAULTS,
+    ...(defaultSubtitles && !COMMON_SUBTITLE_DEFAULTS.some(choice => sameDefaultSubtitles(choice, defaultSubtitles))
+      ? [defaultSubtitles]
+      : [])
+  ])
   const [focusedCol, setFocusedCol] = useState(0)
   const [focusedRow, setFocusedRow] = useState(0)
   const [expandedSelect, setExpandedSelect] = useState<string | null>(null)
@@ -142,6 +170,20 @@ export function SettingsScreen({ onNavigateToMenu, isActive }: SettingsScreenPro
         selected: opt.id === playerType ? 1 : 0
       }))
     }
+    if (key === 'defaultAudio') {
+      return audioChoices.map((choice, idx) => ({
+        id: idx,
+        label: choice ? defaultAudioLabel(choice) : t.defaultAudioFirst,
+        selected: (choice ? sameDefaultAudio(choice, defaultAudio) : !defaultAudio) ? 1 : 0
+      }))
+    }
+    if (key === 'defaultSubtitles') {
+      return subtitleChoices.map((choice, idx) => ({
+        id: idx,
+        label: choice ? defaultSubtitlesLabel(choice) : t.subtitlesOff,
+        selected: (choice ? sameDefaultSubtitles(choice, defaultSubtitles) : !defaultSubtitles) ? 1 : 0
+      }))
+    }
     if (key === 'language') {
       return languages.map((lang, index) => ({
         id: index + 1,
@@ -172,6 +214,12 @@ export function SettingsScreen({ onNavigateToMenu, isActive }: SettingsScreenPro
           setPlayerType(newPlayer)
           saveLocalSettings({ playerType: newPlayer })
         }
+      } else if (expandedSelect === 'defaultAudio') {
+        setDefaultAudio(audioChoices[index])
+        saveLocalSettings({ defaultAudio: audioChoices[index] })
+      } else if (expandedSelect === 'defaultSubtitles') {
+        setDefaultSubtitles(subtitleChoices[index])
+        saveLocalSettings({ defaultSubtitles: subtitleChoices[index] })
       } else if (settings) {
         const newOptions = options.map(o => ({
           ...o,

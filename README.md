@@ -26,6 +26,7 @@ Packages are published via [GitHub Releases](https://github.com/sheVadead/KPuppy
 - Title page with plot, cast, seasons and episodes, similar titles, playback quality
 - Built-in and native webOS players; audio tracks and subtitles; resume from last position
 - Two subtitle tracks at once in the built-in player (main and additional), remembered per title
+- Subtitle size, colour, background, position and time shift; default voice-over and subtitles for all titles (built-in player)
 - Magic Remote pointer/click across the UI; languages: Russian, Ukrainian, English, German
 
 ### My Cinema

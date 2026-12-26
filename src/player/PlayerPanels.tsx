@@ -4,6 +4,8 @@ import { useI18n } from '../i18n'
 import type { SeasonSummary } from '../utils/episodes'
 import { isPointerActive } from '../utils/pointerActivity'
 import { formatTime } from './formatTime'
+import { MAX_SUBTITLE_SETTINGS } from './subtitleSettings'
+import type { SubtitleSetting } from './subtitleSettings'
 import type { SubtitleSlot } from './useSubtitles'
 
 interface PlayerPanelProps {
@@ -74,6 +76,18 @@ function PlayerOption({ focused, checked, className = '', onHover, onSelect, chi
   )
 }
 
+function SettingContent({ label, value, note }: { label: string; value?: string; note?: string }) {
+  return (
+    <>
+      <span class="player-panel-setting-label">
+        {label}
+        {note && <span class="player-panel-setting-note">{note}</span>}
+      </span>
+      {value && <span class="player-panel-setting-value">{value}</span>}
+    </>
+  )
+}
+
 interface ChoicePanelProps {
   title: string
   options: string[]
@@ -81,10 +95,15 @@ interface ChoicePanelProps {
   checkedIndex: number
   onHover: (index: number) => void
   onSelect: (index: number) => void
+  /** A switch under the list, focused as the option after the last. */
+  toggle?: { label: string; note: string; on: boolean }
 }
 
 /** Plain list: audio tracks, qualities. */
-export function ChoicePanel({ title, options, focusedIndex, checkedIndex, onHover, onSelect }: ChoicePanelProps) {
+export function ChoicePanel({
+  title, options, focusedIndex, checkedIndex, onHover, onSelect, toggle
+}: ChoicePanelProps) {
+  const { t } = useI18n()
   return (
     <PlayerPanel title={title} focusKey={focusedIndex}>
       {options.map((option, index) => (
@@ -98,6 +117,17 @@ export function ChoicePanel({ title, options, focusedIndex, checkedIndex, onHove
           {option}
         </PlayerOption>
       ))}
+      {toggle && (
+        <PlayerOption
+          className="player-panel-setting player-panel-toggle"
+          focused={focusedIndex === options.length}
+          checked={toggle.on}
+          onHover={() => onHover(options.length)}
+          onSelect={() => onSelect(options.length)}
+        >
+          <SettingContent label={toggle.label} value={toggle.on ? t.on : t.off} note={toggle.note} />
+        </PlayerOption>
+      )}
     </PlayerPanel>
   )
 }
@@ -105,7 +135,12 @@ export function ChoicePanel({ title, options, focusedIndex, checkedIndex, onHove
 interface SubtitlesPanelProps {
   labels: string[]
   slot: SubtitleSlot
-  hasTabs: boolean
+  /** Main and additional are separate tabs; otherwise there is one track to choose. */
+  hasSlots: boolean
+  /** Rows of the settings tab while it is open. */
+  settings: SubtitleSetting[] | null
+  /** Focused row of the settings tab; -1 is the tab itself. */
+  focusedSetting: number
   /** Track indexes offered in this tab, starting with -1 for "off". */
   options: number[]
   focusedTrack: number
@@ -115,28 +150,35 @@ interface SubtitlesPanelProps {
   onSlot: (slot: SubtitleSlot) => void
   onHover: (track: number) => void
   onSelect: (track: number) => void
+  onSettings: () => void
+  onHoverSetting: (index: number) => void
+  /** Changes the value: a step back or forward, or 0 for a plain click. */
+  onSetting: (index: number, step: number) => void
 }
 
 export function SubtitlesPanel({
-  labels, slot, hasTabs, options, focusedTrack, checkedTrack, noteFor, onSlot, onHover, onSelect
+  labels, slot, hasSlots, settings, focusedSetting, options, focusedTrack, checkedTrack, noteFor,
+  onSlot, onHover, onSelect, onSettings, onHoverSetting, onSetting
 }: SubtitlesPanelProps) {
   const { t } = useI18n()
-  const tabs: Array<[SubtitleSlot, string]> = [['main', t.subtitlesMain], ['additional', t.subtitlesAdditional]]
+  const tabs: Array<[SubtitleSlot, string]> = hasSlots
+    ? [['main', t.subtitlesMain], ['additional', t.subtitlesAdditional]]
+    : [['main', t.subtitlesTrack]]
   return (
     <PlayerPanel
       title={t.subtitles}
       className="player-panel-subtitles"
-      focusKey={`${slot}:${focusedTrack}`}
-      reserveOptions={hasTabs ? labels.length + 1 : undefined}
-      header={hasTabs && (
+      focusKey={settings ? `settings:${focusedSetting}` : `${slot}:${focusedTrack}`}
+      reserveOptions={Math.max(labels.length + 1, MAX_SUBTITLE_SETTINGS)}
+      header={(
         <div class="player-panel-tabs" role="tablist">
           {tabs.map(([id, label]) => (
             <button
               type="button"
               key={id}
               role="tab"
-              aria-selected={id === slot}
-              class={`ui-pill player-panel-tab ${id === slot ? 'active' : ''}`}
+              aria-selected={!settings && id === slot}
+              class={`ui-pill player-panel-tab ${!settings && id === slot ? 'active' : ''}`}
               onClick={(event) => {
                 event.stopPropagation()
                 onSlot(id)
@@ -145,10 +187,50 @@ export function SubtitlesPanel({
               {label}
             </button>
           ))}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={Boolean(settings)}
+            class={`ui-pill player-panel-tab ${settings ? 'active' : ''} ${settings && focusedSetting < 0 ? 'focused' : ''}`}
+            onClick={(event) => {
+              event.stopPropagation()
+              onSettings()
+            }}
+          >
+            {t.subtitlesLook}
+          </button>
         </div>
       )}
     >
-      {options.map(track => {
+      {settings && settings.map((setting, index) => (
+        <div
+          key={setting.id}
+          role="button"
+          class={`ui-option player-panel-item player-panel-setting ${index === focusedSetting ? 'focused' : ''}`}
+          onMouseEnter={() => { if (isPointerActive()) onHoverSetting(index) }}
+          onClick={(event) => {
+            event.stopPropagation()
+            onSetting(index, 0)
+          }}
+        >
+          <SettingContent label={setting.label} note={setting.note} />
+          {[-1, 1].map(step => (
+            <button
+              type="button"
+              key={step}
+              tabIndex={-1}
+              aria-label={step < 0 ? '−' : '+'}
+              class={`player-panel-step ${step < 0 ? 'back' : 'forward'}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                onSetting(index, step)
+              }}
+            />
+          ))}
+          <span class="player-panel-setting-value">{setting.value}</span>
+        </div>
+      ))}
+      {!settings && options.map(track => {
         const note = noteFor(track)
         return (
           <PlayerOption

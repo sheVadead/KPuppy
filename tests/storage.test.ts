@@ -15,7 +15,10 @@ describe('storage', () => {
         defaultQuality: 'auto',
         playerType: 'builtin',
         showContinueWatching: true,
-        pinSideMenu: false
+        pinSideMenu: false,
+        defaultAudio: null,
+        defaultSubtitles: null,
+        subtitleStyle: { size: 'normal', color: 'white', background: 'normal', position: 'normal' }
       })
     })
   })

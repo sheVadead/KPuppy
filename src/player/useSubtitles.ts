@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
 import type { Subtitle } from '../api/kinopub'
-import { getSubtitlePreference, saveSubtitlePreference } from '../storage'
+import { getSubtitleShift, resolveSubtitlePreference, saveSubtitlePreference, saveSubtitleShift } from '../storage'
 import type { SavedSubtitlePreference } from '../storage'
 import {
   SubtitleCue,
@@ -44,7 +44,7 @@ export function chooseSubtitle(
 }
 
 function restoreSelection(tracks: Subtitle[], itemId: number): SubtitleSelection {
-  const saved = itemId > 0 ? getSubtitlePreference(itemId) : null
+  const saved = resolveSubtitlePreference(itemId)
   const main = findSubtitleTrack(tracks, saved?.main)
   const additional = findSubtitleTrack(tracks, saved?.additional)
   return { main, additional: additional === main ? -1 : additional }
@@ -84,8 +84,11 @@ function useSubtitleTrack(url: string | undefined, cache: Map<string, SubtitleCu
   return { cues, status, retry }
 }
 
-/** Main and additional subtitles of one stream, remembered per title. */
-export function useSubtitles(subtitles: Subtitle[], itemId: number, streamUrl: string) {
+export const SHIFT_STEP_S = 0.1
+const SHIFT_LIMIT_S = 120
+
+/** Main and additional subtitles of one stream, remembered per title; time shifts per episode. */
+export function useSubtitles(subtitles: Subtitle[], itemId: number, streamUrl: string, season?: number, episode?: number) {
   const sessionKey = [streamUrl, itemId, ...subtitles.map(sub => sub.url)].join('|')
   // The caller may pass a new array on every render; the key says when it differs.
   const session = useMemo(() => {
@@ -115,8 +118,40 @@ export function useSubtitles(subtitles: Subtitle[], itemId: number, streamUrl: s
     if (change.main !== undefined || change.additional !== undefined) saveSubtitlePreference(itemId, change)
   }, [tracks, itemId])
 
+  // Another episode has another file, and a shift that fits this one may spoil that one.
+  const shiftKey = (index: number): string | null => {
+    const track = describeSubtitleTrack(tracks, index)
+    if (!track || itemId <= 0) return null
+    return [itemId, season ?? '', episode ?? '', track.lang, track.forced ? 'forced' : '', track.position].join(':')
+  }
+  const [shifts, setShifts] = useState<{ session: unknown; byTrack: Record<number, number> }>({ session, byTrack: {} })
+  const mainShiftKey = shiftKey(selection.main)
+  const additionalShiftKey = shiftKey(selection.additional)
+  const storedMainShift = useMemo(() => (mainShiftKey ? getSubtitleShift(mainShiftKey) : 0), [mainShiftKey])
+  const storedAdditionalShift = useMemo(
+    () => (additionalShiftKey ? getSubtitleShift(additionalShiftKey) : 0),
+    [additionalShiftKey]
+  )
+  const changed = shifts.session === session ? shifts.byTrack : {}
+  const shift = {
+    main: changed[selection.main] ?? storedMainShift,
+    additional: changed[selection.additional] ?? storedAdditionalShift
+  }
+
+  /** Seconds; positive shows the text later. */
+  const setShift = (slot: SubtitleSlot, seconds: number) => {
+    const index = selection[slot]
+    if (index < 0) return
+    const limited = Math.max(-SHIFT_LIMIT_S, Math.min(SHIFT_LIMIT_S, seconds))
+    // Whole tenths: repeated steps must come back to exactly zero.
+    const value = Math.round(limited * 10) / 10 || 0
+    setShifts(prev => ({ session, byTrack: { ...(prev.session === session ? prev.byTrack : {}), [index]: value } }))
+    const key = shiftKey(index)
+    if (key) saveSubtitleShift(key, value)
+  }
+
   const main = useSubtitleTrack(tracks[selection.main]?.url, cache)
   const additional = useSubtitleTrack(tracks[selection.additional]?.url, cache)
 
-  return { tracks, labels, selection, select, save, main, additional }
+  return { tracks, labels, selection, select, save, main, additional, shift, setShift }
 }

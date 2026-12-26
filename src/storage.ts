@@ -18,13 +18,46 @@ export interface LocalSettings {
   showContinueWatching: boolean
   /** Keep side menu labels visible even when focus is in content. */
   pinSideMenu: boolean
+  /** Voice-over for titles where none was chosen yet; null leaves Kinopub's first track. */
+  defaultAudio: DefaultAudio | null
+  /** Subtitles for titles where none were chosen yet; null is off. */
+  defaultSubtitles: SavedSubtitlePreference | null
+  subtitleStyle: SubtitleStyle
+}
+
+/** A voice-over by its description: ids differ from title to title. */
+export interface DefaultAudio {
+  lang: string
+  codec?: string | null
+  type: { title: string } | null
+  author: { title: string } | null
+}
+
+export const SUBTITLE_STYLE_VALUES = {
+  size: ['small', 'normal', 'large', 'huge'],
+  color: ['white', 'yellow', 'grey'],
+  background: ['none', 'normal', 'solid'],
+  position: ['low', 'normal', 'high', 'higher']
+} as const
+
+export type SubtitleStyleKey = keyof typeof SUBTITLE_STYLE_VALUES
+export type SubtitleStyle = { [K in SubtitleStyleKey]: (typeof SUBTITLE_STYLE_VALUES)[K][number] }
+
+export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
+  size: 'normal',
+  color: 'white',
+  background: 'normal',
+  position: 'normal'
 }
 
 const DEFAULT_SETTINGS: LocalSettings = {
   defaultQuality: 'auto',
   playerType: 'builtin',
   showContinueWatching: true,
-  pinSideMenu: false
+  pinSideMenu: false,
+  defaultAudio: null,
+  defaultSubtitles: null,
+  subtitleStyle: DEFAULT_SUBTITLE_STYLE
 }
 
 /** webOS may throw when storage is disabled — never let that crash boot. */
@@ -53,12 +86,22 @@ export function removeStorage(key: string): void {
   }
 }
 
+function validSubtitleStyle(saved: Partial<SubtitleStyle> | undefined): SubtitleStyle {
+  const style: Record<string, string> = { ...DEFAULT_SUBTITLE_STYLE }
+  for (const key of Object.keys(SUBTITLE_STYLE_VALUES) as SubtitleStyleKey[]) {
+    const value = saved?.[key]
+    if (value && (SUBTITLE_STYLE_VALUES[key] as readonly string[]).indexOf(value) >= 0) style[key] = value
+  }
+  return style as SubtitleStyle
+}
+
 export function getLocalSettings(): LocalSettings {
   const data = readStorage(SETTINGS_KEY)
   if (!data) return DEFAULT_SETTINGS
 
   try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(data) }
+    const saved = JSON.parse(data) as Partial<LocalSettings> | null
+    return { ...DEFAULT_SETTINGS, ...saved, subtitleStyle: validSubtitleStyle(saved?.subtitleStyle) }
   } catch {
     return DEFAULT_SETTINGS
   }
@@ -298,13 +341,51 @@ export function getSubtitlePreference(itemId: number): SavedSubtitlePreference |
   return { main: validSubtitleTrack(saved.main), additional: validSubtitleTrack(saved.additional) }
 }
 
+/** What to show for a title: its own choice, otherwise the default for all titles. */
+export function resolveSubtitlePreference(itemId: number): SavedSubtitlePreference | null {
+  if (itemId <= 0) return null
+  const own = getSubtitlePreference(itemId)
+  if (own) return own
+  const common = getLocalSettings().defaultSubtitles
+  if (!common || typeof common !== 'object') return null
+  return { main: validSubtitleTrack(common.main), additional: validSubtitleTrack(common.additional) }
+}
+
 /** Updates only the given tracks, so a language missing in one episode stays remembered. */
 export function saveSubtitlePreference(itemId: number, change: Partial<SavedSubtitlePreference>): void {
   if (itemId <= 0) return
   const map = readSubtitlePreferenceMap()
-  const current = getSubtitlePreference(itemId) || { main: null, additional: null }
+  const current = resolveSubtitlePreference(itemId) || { main: null, additional: null }
   map[String(itemId)] = { ...current, ...change, updatedAt: Date.now() }
   writeStorage(SUBTITLE_PREFS_KEY, JSON.stringify(keepNewest(map, SUBTITLE_PREFS_LIMIT)))
+}
+
+const SUBTITLE_SHIFTS_KEY = 'kpuppy_subtitle_shifts'
+const SUBTITLE_SHIFTS_LIMIT = 200
+
+type SubtitleShiftMap = Record<string, { shift: number; updatedAt: number }>
+
+function readSubtitleShiftMap(): SubtitleShiftMap {
+  const data = readStorage(SUBTITLE_SHIFTS_KEY)
+  if (!data) return {}
+  try {
+    const parsed = JSON.parse(data) as SubtitleShiftMap
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Seconds a subtitle file is moved by; `key` names one track of one episode. */
+export function getSubtitleShift(key: string): number {
+  return Number(readSubtitleShiftMap()[key]?.shift) || 0
+}
+
+export function saveSubtitleShift(key: string, shift: number): void {
+  const map = readSubtitleShiftMap()
+  if (shift === 0) delete map[key]
+  else map[key] = { shift, updatedAt: Date.now() }
+  writeStorage(SUBTITLE_SHIFTS_KEY, JSON.stringify(keepNewest(map, SUBTITLE_SHIFTS_LIMIT)))
 }
 
 const PLAYBACK_PROGRESS_KEY = 'kpuppy_playback_progress'
@@ -354,15 +435,21 @@ export function getLocalPlaybackProgress(
   return entry?.time ?? 0
 }
 
-export function findAudioIndex(
-  audios: Array<{ id: number; lang?: string; codec?: string | null; type?: { title?: string } | null; author?: { title?: string } | null }>,
-  saved: SavedAudioPreference | null
-): number {
-  if (!saved || audios.length === 0) return 0
+interface AudioDescription {
+  id: number
+  lang?: string
+  codec?: string | null
+  type?: { title?: string } | null
+  author?: { title?: string } | null
+}
+
+/** Index of the voice-over remembered for this title, or -1. */
+function matchSavedAudio(audios: AudioDescription[], saved: SavedAudioPreference | null): number {
+  if (!saved) return -1
   const byId = audios.findIndex(a => a.id === saved.id)
   if (byId >= 0) return byId
   const savedBase = stripAudioCodecSuffix(saved.name)
-  const byName = audios.findIndex(a => {
+  return audios.findIndex(a => {
     const name = getAudioTrackName(a)
     const base = getAudioTrackBaseName(a)
     return name === saved.name
@@ -370,5 +457,54 @@ export function findAudioIndex(
       || base === savedBase
       || stripAudioCodecSuffix(name) === savedBase
   })
-  return byName >= 0 ? byName : 0
+}
+
+const sameText = (a?: string | null, b?: string | null) => (
+  (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase()
+)
+
+/**
+ * Index of the default voice-over, or -1. A default with a studio means that studio
+ * only; one without means the kind of translation. The original matches in any language.
+ */
+export function matchDefaultAudio(audios: AudioDescription[], wanted: DefaultAudio | null | undefined): number {
+  if (!wanted || typeof wanted !== 'object') return -1
+  const author = wanted.author?.title
+  const type = wanted.type?.title
+  const isOriginal = /^(оригинал|original)/i.test((type || '').trim())
+  let best = -1
+  let bestScore = -1
+  audios.forEach((audio, index) => {
+    const sameLang = sameText(audio.lang, wanted.lang)
+    const sameType = sameText(audio.type?.title, type)
+    if (author ? !(sameText(audio.author?.title, author) && sameLang) : !(sameType && (sameLang || isOriginal))) return
+    const score = (sameLang ? 8 : 0)
+      + (sameType ? 4 : 0)
+      + (sameText(audio.author?.title, author) ? 2 : 0)
+      + (formatAudioCodec(audio.codec) === formatAudioCodec(wanted.codec) ? 1 : 0)
+    if (score > bestScore) {
+      best = index
+      bestScore = score
+    }
+  })
+  return best
+}
+
+/** The title's own voice-over, then the default for all titles, then the first track. */
+export function findAudioIndex(
+  audios: AudioDescription[],
+  saved: SavedAudioPreference | null,
+  common?: DefaultAudio | null
+): number {
+  const own = matchSavedAudio(audios, saved)
+  return Math.max(0, own >= 0 ? own : matchDefaultAudio(audios, common))
+}
+
+export function describeDefaultAudio(audio: AudioDescription): DefaultAudio {
+  return {
+    lang: audio.lang || '',
+    codec: formatAudioCodec(audio.codec) || null,
+    type: audio.type?.title ? { title: audio.type.title } : null,
+    author: audio.author?.title ? { title: audio.author.title } : null
+  }
 }

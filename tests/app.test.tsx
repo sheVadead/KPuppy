@@ -14,7 +14,8 @@ function renderApp() {
   )
 }
 
-vi.mock('../src/storage', () => ({
+vi.mock('../src/storage', async () => ({
+  ...(await vi.importActual<typeof import('../src/storage')>('../src/storage')),
   isAuthenticated: vi.fn(),
   getTokens: vi.fn(),
   saveTokens: vi.fn(),

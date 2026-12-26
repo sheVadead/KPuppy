@@ -639,7 +639,7 @@ export function App() {
       if (!streamUrl) throw new Error('No playable stream')
 
       const savedAudio = getSavedAudioPreference(itemId)
-      const initialAudioIndex = findAudioIndex(audios, savedAudio)
+      const initialAudioIndex = findAudioIndex(audios, savedAudio, localSettings.defaultAudio)
       if (localSettings.playerType === 'builtin' && initialAudioIndex > 0) {
         streamUrl = withHlsAudioIndex(streamUrl, initialAudioIndex)
       }

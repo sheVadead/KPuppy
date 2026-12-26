@@ -73,6 +73,15 @@ the same page. All facts, cast, director, genres, versions and quality reachable
   additional one appears. If main is off, additional takes its place at full size.
 - Each track uses its own timing. The pair of languages is remembered per title and
   restored for the next episode. Built-in player only.
+- The last tab of the panel is **Settings**: size, colour, background and position (for all
+  titles), a time shift per track, and "Use for all titles". Its rows use Left/Right for the
+  value, so the way back to the tracks is Up to the tab, then Left. OK takes the next value;
+  on a shift it returns to zero. Changes apply and are saved at once. While nothing is said,
+  a sample line shows the look. The colour is for the line in the main place only.
+- A shift is kept per episode and track: another episode has another file.
+- Defaults for voice-over and subtitles apply only to titles without their own choice, and
+  never become one by themselves. A default studio is not replaced by another studio: without
+  it Kinopub's first track plays. Set in the player, or in Settings (common choices).
 
 ## Work split
 

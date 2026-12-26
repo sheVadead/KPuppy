@@ -69,6 +69,33 @@
   line-height: 42px;
 }
 
+/* Chosen by the viewer. The colour applies to the line in the main place; the
+   additional one stays grey and about 30 % smaller at every size. */
+.player-subtitles.size-small .player-subtitles-text { font-size: 38px; line-height: 50px; }
+.player-subtitles.size-large .player-subtitles-text { font-size: 58px; line-height: 74px; }
+.player-subtitles.size-huge .player-subtitles-text { font-size: 72px; line-height: 90px; }
+.player-subtitles.size-small .player-subtitles-main.reserved { min-height: 62px; }
+.player-subtitles.size-large .player-subtitles-main.reserved { min-height: 86px; }
+.player-subtitles.size-huge .player-subtitles-main.reserved { min-height: 102px; }
+.player-subtitles.size-small .player-subtitles-additional .player-subtitles-text { font-size: 28px; line-height: 38px; }
+.player-subtitles.size-large .player-subtitles-additional .player-subtitles-text { font-size: 40px; line-height: 52px; }
+.player-subtitles.size-huge .player-subtitles-additional .player-subtitles-text { font-size: 50px; line-height: 64px; }
+
+.player-subtitles.color-yellow .player-subtitles-main .player-subtitles-text { color: #ffe05a; }
+.player-subtitles.color-grey .player-subtitles-main .player-subtitles-text { color: #b9bab4; }
+
+.player-subtitles.background-solid .player-subtitles-text { background: rgba(0, 0, 0, 0.92); }
+
+.player-subtitles.background-none .player-subtitles-text {
+  background: transparent;
+  text-shadow: 0 0 4px #000, 0 0 4px #000, 2px 2px 3px #000, -2px -2px 3px #000;
+}
+
+/* A margin, so that the same step also shows while the controls lift the text. */
+.player-subtitles.position-low { margin-bottom: -40px; }
+.player-subtitles.position-high { margin-bottom: 60px; }
+.player-subtitles.position-higher { margin-bottom: 130px; }
+
 .player-buffering {
   position: absolute;
   top: 50%;
@@ -406,6 +433,72 @@
 .player-panel-tab.ui-pill:last-child {
   margin-right: 0;
 }
+
+/* Three tabs in four languages: the longest takes what it needs. */
+.player-overlay .player-panel-subtitles {
+  width: 640px;
+}
+
+.player-panel-subtitles .player-panel-tab.ui-pill {
+  flex: 1 1 auto;
+  padding: 0 12px;
+}
+
+.player-panel-setting.player-panel-item {
+  padding: 3px 12px 3px 20px;
+}
+
+.player-panel-toggle.player-panel-item {
+  padding-left: 54px;
+}
+
+.player-panel-setting-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 30px;
+}
+
+.player-panel-setting-note {
+  display: block;
+  overflow: hidden;
+  font-size: 20px;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+.player-panel-setting-value {
+  flex: none;
+  margin-left: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Back arrow, value, forward arrow. */
+.player-panel-setting .player-panel-step {
+  flex: none;
+  order: 1;
+  width: 40px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.player-panel-setting .player-panel-step ~ .player-panel-setting-value { order: 2; width: 222px; margin-left: 0; }
+.player-panel-setting .player-panel-step.forward { order: 3; }
+
+.player-panel-step::before {
+  content: '';
+  display: inline-block;
+  border: 9px solid transparent;
+}
+
+.player-panel-step.back::before { border-left-width: 0; border-right-color: currentcolor; }
+.player-panel-step.forward::before { border-right-width: 0; border-left-color: currentcolor; }
 
 .player-panel-note {
   margin-left: 14px;

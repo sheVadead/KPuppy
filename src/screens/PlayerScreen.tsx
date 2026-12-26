@@ -2,9 +2,22 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { Audio, Subtitle, VideoFile } from '../api/kinopub'
 import { withHlsAudioIndex, getStreamUrl, getAvailableQualities } from '../webos/player'
-import { saveAudioPreference, getAudioTrackName, getAudioTrackBaseName } from '../storage'
+import {
+  describeDefaultAudio,
+  getAudioTrackBaseName,
+  getAudioTrackName,
+  getLocalSettings,
+  saveAudioPreference,
+  saveLocalSettings,
+  saveSubtitlePreference
+} from '../storage'
+import type { SavedSubtitlePreference } from '../storage'
 import { KEY_CODES } from '../hooks'
 import { useI18n } from '../i18n'
+import { SHIFT_SLOTS, isStyleKey, shiftLabel, stepStyle, styleSettings } from '../player/subtitleSettings'
+import type { SubtitleSetting } from '../player/subtitleSettings'
+import { describeSubtitleTrack } from '../utils/subtitles'
+import { defaultSubtitlesLabel, sameDefaultAudio, sameDefaultSubtitles } from '../utils/trackDefaults'
 import { SubtitleOverlay } from '../components/SubtitleOverlay'
 import type { EpisodeNavigationTarget, SeasonSummary } from '../utils/episodes'
 import { isPointerActive } from '../utils/pointerActivity'
@@ -14,7 +27,7 @@ import { PlayerControls, type PlayerControl, type PlayerControlId } from '../pla
 import { PlayerError, type PlaybackError, type PlayerErrorAction } from '../player/PlayerError'
 import { ChoicePanel, EpisodesPanel, SubtitlesPanel } from '../player/PlayerPanels'
 import { useKeySeek } from '../player/useKeySeek'
-import { chooseSubtitle, useSubtitles, type SubtitleSelection, type SubtitleSlot } from '../player/useSubtitles'
+import { SHIFT_STEP_S, chooseSubtitle, useSubtitles, type SubtitleSelection, type SubtitleSlot } from '../player/useSubtitles'
 import {
   collectLiveHlsDiagnostics,
   createLiveHls,
@@ -178,6 +191,15 @@ export function PlayerScreen({
   /** Focused option of the audio, quality or subtitles panel; -1 is "off". */
   const [optionFocus, setOptionFocus] = useState(0)
   const [subtitleSlot, setSubtitleSlot] = useState<SubtitleSlot>('main')
+  /** The settings tab of the subtitles panel is open. */
+  const [subtitleSettingsOpen, setSubtitleSettingsOpen] = useState(false)
+  /** Focused row of that tab; -1 is the tab itself, where Left goes back to the tracks. */
+  const [settingFocus, setSettingFocus] = useState(-1)
+  const [subtitleStyle, setSubtitleStyle] = useState(() => getLocalSettings().subtitleStyle)
+  const [trackDefaults, setTrackDefaults] = useState(() => {
+    const { defaultAudio, defaultSubtitles } = getLocalSettings()
+    return { defaultAudio, defaultSubtitles }
+  })
   const previewTimerRef = useRef(0)
   /** What Back returns to. */
   const [committed, setCommitted] = useState<{ audio: number; subtitles: SubtitleSelection }>({ audio: 0, subtitles: { main: -1, additional: -1 } })
@@ -189,7 +211,7 @@ export function PlayerScreen({
 
   const hasEpisodesPanel = Boolean(seasonsSummary && seasonsSummary.length > 0)
   const versionsPanel = isVideosSummary(seasonsSummary)
-  const subs = useSubtitles(subtitles, itemId, url)
+  const subs = useSubtitles(subtitles, itemId, url, season, episode)
   const hasSubtitles = subs.tracks.length > 0
 
   const clearVideoTracks = useCallback((video: HTMLVideoElement) => {
@@ -585,14 +607,6 @@ export function PlayerScreen({
     }
   }, [url, switchStream])
 
-  // Persist restored preference so the same voice sticks across episodes even if
-  // the user never opens the audio panel on this playback.
-  useEffect(() => {
-    if (itemId <= 0 || initialAudioIndex <= 0) return
-    const selected = audios[initialAudioIndex]
-    if (selected) saveAudioPreference(itemId, selected)
-  }, [itemId, initialAudioIndex, audios])
-
   const stopPreview = useCallback(() => {
     window.clearTimeout(previewTimerRef.current)
   }, [])
@@ -604,6 +618,36 @@ export function PlayerScreen({
     if (index !== controls.selectedAudioIndex) applyAudioTrack(index)
     if (itemId > 0 && audios[index]) saveAudioPreference(itemId, audios[index])
     setCommitted(prev => ({ ...prev, audio: index }))
+  }
+
+  const saveTrackDefaults = (change: Partial<typeof trackDefaults>) => {
+    saveLocalSettings(change)
+    setTrackDefaults(prev => ({ ...prev, ...change }))
+  }
+
+  const committedAudio = audios[committed.audio]
+  const audioIsDefault = Boolean(committedAudio)
+    && sameDefaultAudio(trackDefaults.defaultAudio, describeDefaultAudio(committedAudio))
+  const canSetDefaultAudio = itemId > 0 && audios.length > 1
+
+  /** Makes the confirmed voice-over the default for all titles, or stops that. */
+  const toggleDefaultAudio = () => {
+    stopPreview()
+    if (!committedAudio) return
+    if (controls.selectedAudioIndex !== committed.audio) applyAudioTrack(committed.audio)
+    // This title keeps its voice-over whatever happens to the default.
+    saveAudioPreference(itemId, committedAudio)
+    saveTrackDefaults({ defaultAudio: audioIsDefault ? null : describeDefaultAudio(committedAudio) })
+  }
+
+  /** OK on a row of the audio panel. Returns whether the panel is done. */
+  const activateAudioOption = (index: number): boolean => {
+    if (index === audios.length) {
+      toggleDefaultAudio()
+      return false
+    }
+    commitAudio(index)
+    return true
   }
 
   /** Returns whether this was a new attempt to load a failed file. */
@@ -644,8 +688,11 @@ export function PlayerScreen({
     const panel = controls.activePanel
     if (panel !== 'audio' && panel !== 'subtitles') return
     previewTimerRef.current = window.setTimeout(() => {
-      if (panel === 'audio') applyAudioTrack(index)
-      else subs.select(chooseSubtitle(tabBaseRef.current, subtitleSlot, index))
+      if (panel === 'audio') {
+        // The switch under the list speaks of the confirmed track, so that one plays.
+        const target = index < audios.length ? index : committed.audio
+        if (target !== controls.selectedAudioIndex) applyAudioTrack(target)
+      } else subs.select(chooseSubtitle(tabBaseRef.current, subtitleSlot, index))
     }, PREVIEW_DELAY_MS)
   }
 
@@ -656,14 +703,90 @@ export function PlayerScreen({
   }
 
   const showSubtitleTab = (slot: SubtitleSlot) => {
+    if (subtitleSettingsOpen) {
+      setSubtitleSettingsOpen(false)
+      setSubtitleSlot(slot)
+      setOptionFocus(tabBaseRef.current[slot])
+      return
+    }
     if (slot === subtitleSlot || subs.tracks.length < 2) return
-    // The highlighted option of this tab stays on, as if its preview had run.
+    const next = keepHighlightedSubtitle()
+    setSubtitleSlot(slot)
+    setOptionFocus(next[slot])
+  }
+
+  /** The highlighted option of the tab being left stays on, as if its preview had run. */
+  const keepHighlightedSubtitle = (): SubtitleSelection => {
     stopPreview()
     const next = chooseSubtitle(tabBaseRef.current, subtitleSlot, optionFocus)
     subs.select(next)
     tabBaseRef.current = next
-    setSubtitleSlot(slot)
-    setOptionFocus(next[slot])
+    return next
+  }
+
+  const showSubtitleSettings = () => {
+    if (subtitleSettingsOpen) return
+    keepHighlightedSubtitle()
+    setSettingFocus(-1)
+    setSubtitleSettingsOpen(true)
+  }
+
+  const describedSubtitles: SavedSubtitlePreference = {
+    main: describeSubtitleTrack(subs.tracks, subs.selection.main),
+    additional: describeSubtitleTrack(subs.tracks, subs.selection.additional)
+  }
+  const subtitlesAreDefault = sameDefaultSubtitles(trackDefaults.defaultSubtitles, describedSubtitles)
+
+  const subtitleSettings: SubtitleSetting[] = styleSettings(subtitleStyle, t)
+  const bothSubtitles = subs.selection.main >= 0 && subs.selection.additional >= 0
+  if (subs.selection.main >= 0) {
+    subtitleSettings.push({
+      id: 'shiftMain',
+      label: bothSubtitles ? t.subtitlesShiftMain : t.subtitlesShift,
+      value: shiftLabel(subs.shift.main, t)
+    })
+  }
+  if (subs.selection.additional >= 0) {
+    subtitleSettings.push({
+      id: 'shiftAdditional',
+      label: bothSubtitles ? t.subtitlesShiftAdditional : t.subtitlesShift,
+      value: shiftLabel(subs.shift.additional, t)
+    })
+  }
+  if (itemId > 0 && (describedSubtitles.main || describedSubtitles.additional)) {
+    subtitleSettings.push({
+      id: 'always',
+      label: t.trackAlways,
+      value: subtitlesAreDefault ? t.on : t.off,
+      note: defaultSubtitlesLabel(describedSubtitles)
+    })
+  }
+
+  /** Changes a row of the settings tab at once. Step 0 is OK: next value, or no shift. */
+  const changeSubtitleSetting = (index: number, step: number) => {
+    const id = subtitleSettings[index]?.id
+    if (!id) return
+    // Tuning a track that is only previewed so far means it was chosen.
+    subs.save(committed.subtitles, subs.selection)
+    setCommitted(prev => ({ ...prev, subtitles: subs.selection }))
+
+    const slot = SHIFT_SLOTS[id]
+    if (slot) {
+      subs.setShift(slot, step === 0 ? 0 : subs.shift[slot] + step * SHIFT_STEP_S)
+    } else if (isStyleKey(id)) {
+      const next = stepStyle(subtitleStyle, id, step || 1, step === 0)
+      setSubtitleStyle(next)
+      saveLocalSettings({ subtitleStyle: next })
+    } else {
+      const on = step === 0 ? !subtitlesAreDefault : step > 0
+      if (on === subtitlesAreDefault) return
+      // This title keeps its subtitles whatever happens to the default.
+      const chosen: Partial<SavedSubtitlePreference> = {}
+      if (describedSubtitles.main) chosen.main = describedSubtitles.main
+      if (describedSubtitles.additional) chosen.additional = describedSubtitles.additional
+      saveSubtitlePreference(itemId, chosen)
+      saveTrackDefaults({ defaultSubtitles: on ? describedSubtitles : null })
+    }
   }
 
   const selectQuality = (quality: string) => {
@@ -699,6 +822,7 @@ export function PlayerScreen({
     if (panel === 'audio') setOptionFocus(audioIndex)
     if (panel === 'quality') setOptionFocus(Math.max(0, availableQualities.indexOf(controls.selectedQuality || '')))
     if (panel === 'subtitles') {
+      setSubtitleSettingsOpen(false)
       setSubtitleSlot('main')
       setOptionFocus(selection.main)
     }
@@ -998,6 +1122,28 @@ export function PlayerScreen({
     }
   }
 
+  const handleSubtitleSettingsKey = (keyCode: number) => {
+    switch (keyCode) {
+      case KEY_CODES.UP:
+        setSettingFocus(Math.max(-1, settingFocus - 1))
+        break
+      case KEY_CODES.DOWN:
+        setSettingFocus(Math.min(subtitleSettings.length - 1, settingFocus + 1))
+        break
+      case KEY_CODES.LEFT:
+        if (settingFocus < 0) showSubtitleTab(subs.tracks.length > 1 ? 'additional' : 'main')
+        else changeSubtitleSetting(settingFocus, -1)
+        break
+      case KEY_CODES.RIGHT:
+        if (settingFocus >= 0) changeSubtitleSetting(settingFocus, 1)
+        break
+      case KEY_CODES.ENTER:
+        if (settingFocus < 0) setSettingFocus(0)
+        else changeSubtitleSetting(settingFocus, 0)
+        break
+    }
+  }
+
   const handlePanelKey = (keyCode: number) => {
     const panel = controls.activePanel
     if (keyCode === KEY_CODES.BACK) {
@@ -1008,10 +1154,15 @@ export function PlayerScreen({
       handleEpisodesKey(keyCode)
       return
     }
+    if (panel === 'subtitles' && subtitleSettingsOpen) {
+      handleSubtitleSettingsKey(keyCode)
+      return
+    }
 
     const options = panel === 'subtitles'
       ? subtitleOptions
       : (panel === 'audio' ? audios : availableQualities).map((_, index) => index)
+    if (panel === 'audio' && canSetDefaultAudio) options.push(audios.length)
     const position = options.indexOf(optionFocus)
     switch (keyCode) {
       case KEY_CODES.UP:
@@ -1024,14 +1175,15 @@ export function PlayerScreen({
         if (panel === 'subtitles') showSubtitleTab('main')
         break
       case KEY_CODES.RIGHT:
-        if (panel === 'subtitles') showSubtitleTab('additional')
+        if (panel !== 'subtitles') break
+        if (subtitleSlot === 'main' && subs.tracks.length > 1) showSubtitleTab('additional')
+        else showSubtitleSettings()
         break
       case KEY_CODES.ENTER:
         if (panel === 'quality') {
           selectQuality(availableQualities[optionFocus])
         } else if (panel === 'audio') {
-          commitAudio(optionFocus)
-          closePanel()
+          if (activateAudioOption(optionFocus)) closePanel()
         } else {
           // A new attempt stays open to show how it goes.
           const again = commitSubtitles(optionFocus)
@@ -1229,6 +1381,10 @@ export function PlayerScreen({
   const bufferedProgress = duration > 0 ? (buffered / duration) * 100 : 0
   const timePreview = keySeek.target !== null ? { percent: progress, time: keySeek.target } : hoverPreview
 
+  const settingsShown = controls.activePanel === 'subtitles' && subtitleSettingsOpen
+  // A shift is judged by real lines only.
+  const subtitleSample = settingsShown && !SHIFT_SLOTS[subtitleSettings[settingFocus]?.id] ? t.subtitlesSample : ''
+
   return (
     <div class="player-screen" onMouseMove={handleMouseMove} onClick={handleSurfaceClick}>
       <video
@@ -1239,7 +1395,7 @@ export function PlayerScreen({
         preload="metadata"
       />
 
-      {(subs.main.cues || subs.additional.cues) && (
+      {(subs.main.cues || subs.additional.cues || subtitleSample) && (
         <SubtitleOverlay
           videoRef={videoRef}
           main={subs.main.cues}
@@ -1247,6 +1403,10 @@ export function PlayerScreen({
           mainOn={subs.main.status === 'ready' || subs.main.status === 'loading'}
           raised={controls.visible}
           besidePanel={panelOpen}
+          style={subtitleStyle}
+          mainShift={subs.shift.main}
+          additionalShift={subs.shift.additional}
+          sample={subtitleSample}
         />
       )}
 
@@ -1335,8 +1495,13 @@ export function PlayerScreen({
               onHover={hoverOption}
               onSelect={(index) => {
                 setOptionFocus(index)
-                commitAudio(index)
+                activateAudioOption(index)
               }}
+              toggle={canSetDefaultAudio && committedAudio ? {
+                label: t.trackAlways,
+                note: getAudioTrackName(committedAudio),
+                on: audioIsDefault
+              } : undefined}
             />
           )}
 
@@ -1355,7 +1520,9 @@ export function PlayerScreen({
             <SubtitlesPanel
               labels={subs.labels}
               slot={subtitleSlot}
-              hasTabs={subs.tracks.length > 1}
+              hasSlots={subs.tracks.length > 1}
+              settings={subtitleSettingsOpen ? subtitleSettings : null}
+              focusedSetting={settingFocus}
               options={subtitleOptions}
               focusedTrack={optionFocus}
               checkedTrack={committed.subtitles[subtitleSlot]}
@@ -1365,6 +1532,12 @@ export function PlayerScreen({
               onSelect={(index) => {
                 setOptionFocus(index)
                 commitSubtitles(index)
+              }}
+              onSettings={showSubtitleSettings}
+              onHoverSetting={setSettingFocus}
+              onSetting={(index, step) => {
+                setSettingFocus(index)
+                changeSubtitleSetting(index, step)
               }}
             />
           )}

@@ -3,9 +3,11 @@ import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/pr
 import { h } from 'preact'
 import { SettingsScreen } from '../../src/screens/SettingsScreen'
 import { I18nProvider } from '../../src/i18n/context'
+import { getLocalSettings, saveLocalSettings } from '../../src/storage'
 import * as kinopub from '../../src/api/kinopub'
 
-vi.mock('../../src/storage', () => ({
+vi.mock('../../src/storage', async () => ({
+  ...(await vi.importActual<typeof import('../../src/storage')>('../../src/storage')),
   getLocalSettings: vi.fn(() => ({ defaultQuality: 'auto', playerType: 'native', language: 'en', showContinueWatching: true, pinSideMenu: false })),
   saveLocalSettings: vi.fn(),
 }))
@@ -186,5 +188,25 @@ describe('SettingsScreen', () => {
       press(BACK)
       expect(mockNavigateToMenu).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('sets the default voice-over and subtitles', () => {
+    renderWithI18n(<SettingsScreen onNavigateToMenu={mockNavigateToMenu} isActive={true} />)
+    fireEvent.click(screen.getByText('Default audio'))
+    fireEvent.click(screen.getByText('Оригинал'))
+    expect(saveLocalSettings).toHaveBeenLastCalledWith({ defaultAudio: expect.objectContaining({ type: { title: 'Оригинал' } }) })
+    fireEvent.click(screen.getByText('Default subtitles'))
+    fireEvent.click(screen.getByText('Русский + English'))
+    expect(saveLocalSettings).toHaveBeenLastCalledWith({
+      defaultSubtitles: { main: expect.objectContaining({ lang: 'rus' }), additional: expect.objectContaining({ lang: 'eng' }) }
+    })
+  })
+
+  it('offers a studio that was chosen in the player', () => {
+    vi.mocked(getLocalSettings).mockReturnValue({
+      ...getLocalSettings(), defaultAudio: { lang: 'rus', type: { title: 'Многоголосый' }, author: { title: 'LostFilm' } }
+    })
+    renderWithI18n(<SettingsScreen onNavigateToMenu={mockNavigateToMenu} isActive={true} />)
+    expect(screen.getByText('Многоголосый, LostFilm (RUS)')).toBeDefined()
   })
 })
