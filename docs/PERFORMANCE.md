@@ -73,6 +73,8 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
+### My Cinema 2.0, stage 1 (development)\n\nHistory holds 20 IDs and reuses the current pool. Mock screen test checks a single draw across back and forward. Mood filters use existing catalog parameters. Not measured on TV.
+
 ### v0.3.0: subtitle settings and default tracks (new feature, not an optimization)
 
 The overlay keeps its single 100 ms timer; a shift is subtracted from the time before the

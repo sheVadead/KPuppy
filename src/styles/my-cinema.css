@@ -263,3 +263,24 @@
 .cinema-more-title {
   margin: 44px 0 26px;
 }
+
+.cinema-choices {
+  position: relative;
+  max-height: 580px;
+  overflow-y: auto;
+  margin-top: 16px;
+}
+
+.cinema-filter:last-child .cinema-filter-panel {
+  right: 0;
+  left: auto;
+}
+
+.cinema-actions {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.cinema-ticket-note {
+  flex: 1;
+}

@@ -21,6 +21,16 @@ export interface Translations {
   menuHome: string
   menuSearch: string
   menuMyCinema: string
+  cinMood: string
+  cinAny: string
+  cinLight: string
+  cinTense: string
+  cinMystery: string
+  cinPast: string
+  cinReplace: string
+  cinApply: string
+  cinPrev: string
+  cinOptions: string
   cinemaType: string
   cinemaOpen: string
   cinemaDetails: string
@@ -346,6 +356,16 @@ export interface Translations {
 }
 
 const en: Translations = {
+  cinOptions: 'More',
+  cinPrev: 'Previous ticket',
+  cinApply: 'Apply',
+  cinReplace: 'Change for this session?',
+  cinPast: 'Nostalgia',
+  cinMystery: 'Solve a mystery',
+  cinTense: 'Suspense',
+  cinLight: 'Light-hearted',
+  cinAny: 'Any mood',
+  cinMood: 'Mood',
   appName: 'KPuppy',
   loading: 'Loading...',
   loadingContent: 'Loading content...',
@@ -656,6 +676,16 @@ const en: Translations = {
 }
 
 const ru: Translations = {
+  cinOptions: 'Ещё',
+  cinPrev: 'Предыдущий',
+  cinApply: 'Применить',
+  cinReplace: 'Заменить на этот сеанс?',
+  cinPast: 'Ностальгия',
+  cinMystery: 'Разгадать тайну',
+  cinTense: 'Держит в напряжении',
+  cinLight: 'Лёгкое',
+  cinAny: 'Любое настроение',
+  cinMood: 'Настроение',
   appName: 'KPuppy',
   loading: 'Загрузка...',
   loadingContent: 'Загрузка контента...',
@@ -966,6 +996,16 @@ const ru: Translations = {
 }
 
 const de: Translations = {
+  cinOptions: 'Mehr',
+  cinPrev: 'Vorheriges Ticket',
+  cinApply: 'Übernehmen',
+  cinReplace: 'Für diese Sitzung ändern?',
+  cinPast: 'Nostalgie',
+  cinMystery: 'Miträtseln',
+  cinTense: 'Spannung',
+  cinLight: 'Unbeschwert',
+  cinAny: 'Alle Stimmungen',
+  cinMood: 'Stimmung',
   appName: 'KPuppy',
   loading: 'Laden...',
   loadingContent: 'Inhalte werden geladen...',
@@ -1276,6 +1316,16 @@ const de: Translations = {
 }
 
 const uk: Translations = {
+  cinOptions: 'Ще',
+  cinPrev: 'Попередній',
+  cinApply: 'Застосувати',
+  cinReplace: 'Замінити на цей сеанс?',
+  cinPast: 'Ностальгія',
+  cinMystery: 'Розгадати таємницю',
+  cinTense: 'Тримає в напрузі',
+  cinLight: 'Легке',
+  cinAny: 'Будь-який настрій',
+  cinMood: 'Настрій',
   appName: 'KPuppy',
   loading: 'Завантаження...',
   loadingContent: 'Завантаження вмісту...',

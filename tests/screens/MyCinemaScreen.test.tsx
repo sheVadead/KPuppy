@@ -67,6 +67,7 @@ describe('MyCinemaScreen', () => {
     await waitFor(() => expect(title()).toMatch(/Film \d/))
     const marked = title()!
     const id = Number(marked.slice(5))
+    fireEvent.click(screen.getByText('More'))
     fireEvent.click(screen.getByText('Seen it'))
     expect(cinema.getCinemaMarks()).toEqual({ [id]: 'seen' })
     expect(title()).not.toBe(marked)
@@ -209,15 +210,55 @@ describe('MyCinemaScreen', () => {
     expect(document.querySelector('[data-category-index="1"] .movie-card.focused')).not.toBeNull()
   })
 
-  it('keeps focus on the button after marking a title', async () => {
+  it('opens More with the remote and returns to the ticket after marking', async () => {
     show()
     await waitFor(() => expect(title()).toMatch(/Film \d/))
     press(RIGHT)
     press(RIGHT)
-    press(RIGHT)
-    await waitFor(() => expect(focused()).toBe('Seen it'))
+    expect(focused()).toBe('More')
     press(ENTER)
-    await waitFor(() => expect(Object.keys(cinema.getCinemaMarks())).toHaveLength(1))
-    expect(focused()).toBe('Seen it')
+    press(DOWN)
+    press(ENTER)
+    expect(Object.keys(cinema.getCinemaMarks())).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(focused()).toBeTruthy()
+  })
+
+  it('walks back and forward without drawing again, then plays the right ticket', async () => {
+    show()
+    await waitFor(() => expect(title()).toBeTruthy())
+    const next = () => fireEvent.click(screen.getByText('Another ticket'))
+    next()
+    const second = title()!
+    next()
+    const third = title()
+    fireEvent.click(screen.getByText('Previous ticket'))
+    expect(title()).toBe(second)
+    next()
+    expect(title()).toBe(third)
+    fireEvent.click(screen.getByText('Previous ticket'))
+    fireEvent.click(screen.getByText('Play'))
+    expect(props.onPlay).toHaveBeenCalledWith(Number(second.slice(5)))
+    expect(cinema.drawCinemaItems).toHaveBeenCalledTimes(1)
+  })
+
+  it('confirms a conflicting mood and restores the saved genre', async () => {
+    cinema.saveCinemaFilters({ ...cinema.DEFAULT_CINEMA_FILTERS, genreId: 7 })
+    vi.mocked(kinopub.getGenres).mockResolvedValue([
+      { id: 7, title: 'Drama', type: 'movie' }, { id: 8, title: 'Триллер', type: 'movie' }
+    ])
+    show()
+    await waitFor(() => expect(title()).toBeTruthy())
+    fireEvent.click(screen.getByText('Mood'))
+    expect(screen.queryByText(/Light-hearted/)).toBeNull()
+    fireEvent.click(screen.getByText(/Suspense ·/))
+    expect(cinema.drawCinemaItems).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('Apply'))
+    await waitFor(() => expect(title()).toBeTruthy())
+    expect(vi.mocked(cinema.drawCinemaItems).mock.calls[1][0].genreId).toBe(8)
+    expect(cinema.getCinemaFilters().genreId).toBe(7)
+    fireEvent.click(screen.getByText('Suspense'))
+    fireEvent.click(screen.getByText('Any mood'))
+    await waitFor(() => expect(vi.mocked(cinema.drawCinemaItems).mock.calls[2][0].genreId).toBe(7))
   })
 })
