@@ -5,7 +5,7 @@ for humans and multiple coding agents: read it before profiling or changing a
 performance-sensitive path, and update it when a finding is confirmed, fixed,
 rejected, or superseded.
 
-Last updated: **2026-12-25**, release **v0.2.0** (redesign, see [`REDESIGN.md`](REDESIGN.md)).
+Last updated: **2026-12-26**, release **v0.3.0** (redesign in v0.2.0, see [`REDESIGN.md`](REDESIGN.md)).
 
 ## 1. Product and platform constraints
 
@@ -55,9 +55,9 @@ material performance change or dependency upgrade.
 
 | Measurement | v0.0.93 baseline | How verified |
 | --- | ---: | --- |
-| Automated tests | 900 passing (v0.2.0) | `npm run test:run` |
-| Production bundle | 732.9 kB (v0.2.0; about 86 kB of it are fonts) | Vite build output |
-| Production bundle, gzip | 265.2 kB (v0.2.0) | Vite build output |
+| Automated tests | 919 passing (v0.3.0) | `npm run test:run` |
+| Production bundle | 748.62 kB (v0.3.0; about 86 kB of it are fonts) | Vite build output |
+| Production bundle, gzip | 269.86 kB (v0.3.0) | Vite build output |
 | Continue Watching initial network fan-out | 2 list requests | movies + serials |
 | Continue Watching metadata concurrency | maximum 3 | worker pool in `enrichMovieItemsMeta` |
 | Player time UI updates | maximum 1 per displayed second | integer-second guard |
@@ -73,7 +73,7 @@ not add new lint debt.
 
 ## 4. Implemented optimizations
 
-### After v0.2.0: subtitle settings and default tracks (new feature, not an optimization)
+### v0.3.0: subtitle settings and default tracks (new feature, not an optimization)
 
 The overlay keeps its single 100 ms timer; a shift is subtracted from the time before the
 same binary search, so cues are not rebuilt. The style is a set of CSS classes. Each
