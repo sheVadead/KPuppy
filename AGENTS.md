@@ -43,3 +43,8 @@ Branches and builds:
 - Never commit or publish `public/similar-db.js`, or a package containing it:
   IMDb data may not be republished. Personal packages with it go to the user
   directly. See "Similar in spirit" in `README.md`.
+- The owner always gets a personal package. Whenever you build the app for them,
+  and after every release, also build one with `public/my-cinema.js` and
+  `public/similar-db.js` (`scripts/package-personal.sh`) and send it to them
+  directly. If either file is missing, ask for it before building; do not hand
+  over a public build instead without saying so.
