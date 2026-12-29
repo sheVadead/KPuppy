@@ -261,6 +261,7 @@ export interface Translations {
   playerPause: string
   playerQuality: string
   playerNextEpisode: string
+  playerNextCancel: string
   playerBack: string
   playerErrorTitle: string
   playerErrorNetwork: string
@@ -571,6 +572,7 @@ const en: Translations = {
   playerPause: 'Pause',
   playerQuality: 'Quality',
   playerNextEpisode: 'Next episode',
+  playerNextCancel: 'Back: keep watching',
   playerBack: 'Back',
   playerErrorTitle: 'This video will not play',
   playerErrorNetwork: 'No connection to the video server. Check the internet and try again.',
@@ -881,6 +883,7 @@ const ru: Translations = {
   playerPause: 'Пауза',
   playerQuality: 'Качество',
   playerNextEpisode: 'Следующая серия',
+  playerNextCancel: 'Назад: смотреть титры',
   playerBack: 'Назад',
   playerErrorTitle: 'Видео не воспроизводится',
   playerErrorNetwork: 'Нет связи с видеосервером. Проверьте интернет и попробуйте ещё раз.',
@@ -1191,6 +1194,7 @@ const de: Translations = {
   playerPause: 'Pause',
   playerQuality: 'Qualität',
   playerNextEpisode: 'Nächste Folge',
+  playerNextCancel: 'Zurück: weiterschauen',
   playerBack: 'Zurück',
   playerErrorTitle: 'Video wird nicht abgespielt',
   playerErrorNetwork: 'Keine Verbindung zum Videoserver. Prüfe das Internet und versuche es erneut.',
@@ -1501,6 +1505,7 @@ const uk: Translations = {
   playerPause: 'Пауза',
   playerQuality: 'Якість',
   playerNextEpisode: 'Наступна серія',
+  playerNextCancel: 'Назад: дивитися титри',
   playerBack: 'Назад',
   playerErrorTitle: 'Відео не відтворюється',
   playerErrorNetwork: 'Немає зв’язку з відеосервером. Перевірте інтернет і спробуйте ще раз.',

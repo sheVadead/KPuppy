@@ -64,6 +64,11 @@ the same page. All facts, cast, director, genres, versions and quality reachable
 
 - Down from the timeline reaches one row of controls: play, previous/next episode,
   quality, audio, subtitles, episodes. Colour keys keep their current meaning.
+- Credits: Kinopub does not mark them, so they are taken to start after the last spoken
+  line of the subtitle files (up to three, read after 60 % of the episode even with
+  subtitles off). 5 s later a 15 s countdown to the next episode appears; Back cancels it,
+  a seek or an open panel restarts it. The episode is then saved as watched. Without usable
+  subtitles the next episode is offered 30 s before the end and starts at the end.
 - Back closes a panel, then hides the controls, then exits.
 - Subtitles panel has two tabs, **Main** and **Additional**; Left/Right switches,
   Up/Down moves, OK applies. Additional is off by default; the track chosen as main is not

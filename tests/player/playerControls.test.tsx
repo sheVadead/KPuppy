@@ -278,6 +278,84 @@ describe('player controls', () => {
     })
   })
 
+  describe('credits', () => {
+    // Dialogue until 2400 s of 2520, then a song and a signature.
+    const stamp = (s: number) => new Date(s * 1000).toISOString().slice(11, 23)
+    const cue = (from: number, to: number, text: string) => `${stamp(from)} --> ${stamp(to)}\n${text}\n`
+    const file = [
+      ...Array.from({ length: 40 }, (_, i) => cue(i * 60 + 55, i * 60 + 60, `Line ${i}`)),
+      cue(2410, 2420, '♪ La la ♪'),
+      cue(2500, 2510, 'Subtitles by someone')
+    ].join('\n')
+
+    const start = async (change: Partial<PlayerProps> = {}) => {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+        ok: true, arrayBuffer: () => Promise.resolve(new TextEncoder().encode(file))
+      })))
+      const player = setup(change, 2520)
+      player.play()
+      expect(fetch).not.toHaveBeenCalled()
+      player.moveTo(2000)
+      await wait()
+      expect(fetch).toHaveBeenCalledTimes(1)
+      return player
+    }
+
+    it('counts down after the last line, then plays the next episode and saves this one as watched', async () => {
+      const onTimeUpdate = vi.fn()
+      const { video, moveTo } = await start({ onTimeUpdate })
+      moveTo(2404)
+      expect($('.player-next-offer')).toBeNull()
+      moveTo(2405)
+      await wait()
+      expect($('.player-next-countdown')?.textContent).toBe('15')
+      moveTo(2419)
+      await wait()
+      expect($('.player-next-countdown')?.textContent).toBe('1')
+      expect(props.onPlayNextEpisode).not.toHaveBeenCalled()
+      moveTo(2420)
+      await wait()
+      fireEvent.pause(video)
+      moveTo(2421)
+      await wait()
+      expect(props.onPlayNextEpisode).toHaveBeenCalledTimes(1)
+      expect(onTimeUpdate).toHaveBeenLastCalledWith(2520)
+    })
+
+    it('Back cancels the countdown without leaving the player', async () => {
+      const { video, moveTo } = await start()
+      moveTo(2405)
+      await wait()
+      press(KEY.BACK)
+      expect(props.onBack).not.toHaveBeenCalled()
+      expect($('.player-next-offer')).toBeNull()
+      moveTo(2450)
+      await wait()
+      expect(props.onPlayNextEpisode).not.toHaveBeenCalled()
+      fireEvent.ended(video)
+      expect(props.onPlayNextEpisode).toHaveBeenCalledTimes(1)
+    })
+
+    it('starts the countdown over after a seek', async () => {
+      const { moveTo } = await start()
+      moveTo(2405)
+      await wait()
+      press(KEY.RIGHT, KEY.RIGHT)
+      await wait(350)
+      expect($('.player-next-countdown')?.textContent).toBe('15')
+      expect(props.onPlayNextEpisode).not.toHaveBeenCalled()
+    })
+
+    it('does nothing in the last episode', async () => {
+      vi.stubGlobal('fetch', vi.fn())
+      const { moveTo } = setup({ nextEpisode: undefined, onPlayNextEpisode: undefined }, 2520)
+      moveTo(2450)
+      await wait()
+      expect(fetch).not.toHaveBeenCalled()
+      expect($('.player-next-offer')).toBeNull()
+    })
+  })
+
   it('shows buffering while waiting for data', () => {
     const { video, play } = setup()
     play()

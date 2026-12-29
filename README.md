@@ -25,6 +25,7 @@ Packages are published via [GitHub Releases](https://github.com/sheVadead/KPuppy
 - Home screen with a large picture and facts of the focused title; «Continue watching» resumes on one OK
 - Title page with plot, cast, seasons and episodes, similar titles, playback quality
 - Built-in and native webOS players; audio tracks and subtitles; resume from last position
+- Next episode starts by itself at the credits (built-in player, found from the subtitles)
 - Two subtitle tracks at once in the built-in player (main and additional), remembered per title
 - Subtitle size, colour, background, position and time shift; default voice-over and subtitles for all titles (built-in player)
 - Magic Remote pointer/click across the UI; languages: Russian, Ukrainian, English, German

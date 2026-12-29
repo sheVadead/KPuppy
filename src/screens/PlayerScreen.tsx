@@ -26,6 +26,7 @@ import { formatTime } from '../player/formatTime'
 import { PlayerControls, type PlayerControl, type PlayerControlId } from '../player/PlayerControls'
 import { PlayerError, type PlaybackError, type PlayerErrorAction } from '../player/PlayerError'
 import { ChoicePanel, EpisodesPanel, SubtitlesPanel } from '../player/PlayerPanels'
+import { useCreditsStart } from '../player/useCreditsStart'
 import { useKeySeek } from '../player/useKeySeek'
 import { SHIFT_STEP_S, chooseSubtitle, useSubtitles, type SubtitleSelection, type SubtitleSlot } from '../player/useSubtitles'
 import {
@@ -44,6 +45,11 @@ const CONTROLS_HIDE_MS = 5000
 /** Moving through a list applies the option after this pause: each one reloads the stream or a file. */
 const PREVIEW_DELAY_MS = 500
 const NEXT_EPISODE_OFFER_S = 30
+/** The last scene often goes on for a moment after its last line. */
+const CREDITS_DELAY_S = 5
+const CREDITS_COUNTDOWN_S = 15
+/** Share of the episode after which its subtitle files are read to find the credits. */
+const CREDITS_LOOKUP_SHARE = 0.6
 
 function playVideo(video: HTMLVideoElement | null | undefined): void {
   if (!video) return
@@ -157,6 +163,8 @@ export function PlayerScreen({
   startTimeRef.current = startTime
   const resumeAfterReloadRef = useRef<number | null>(null)
   const endedNavigationRef = useRef(false)
+  /** Left at the credits: the episode is saved as watched to the end. */
+  const finishedRef = useRef(false)
   const hlsRef = useRef<Hls | null>(null)
   const mseFallbackTriedRef = useRef(false)
   const liveStreamRef = useRef(false)
@@ -183,6 +191,9 @@ export function PlayerScreen({
   const [liveDiagLines, setLiveDiagLines] = useState<string[] | null>(null)
   const [isLiveStream, setIsLiveStream] = useState(false)
   const [hoverPreview, setHoverPreview] = useState<{ percent: number; time: number } | null>(null)
+  /** Position at which the next episode starts by itself; null while nothing counts down. */
+  const [autoNextAt, setAutoNextAt] = useState<number | null>(null)
+  const [creditsDismissed, setCreditsDismissed] = useState(false)
   const [zone, setZone] = useState<FocusZone>('timeline')
   /** The pointer, not a key, put the focus where it is. */
   const pointerFocusRef = useRef(false)
@@ -226,6 +237,9 @@ export function PlayerScreen({
 
   useEffect(() => {
     endedNavigationRef.current = false
+    finishedRef.current = false
+    setAutoNextAt(null)
+    setCreditsDismissed(false)
     startTimeAppliedRef.current = false
     pendingStartRef.current = startTimeRef.current > 0 ? startTimeRef.current : null
     startSeekTriesRef.current = 0
@@ -267,7 +281,8 @@ export function PlayerScreen({
 
   const flushTime = useCallback((time?: number) => {
     const video = videoRef.current
-    const value = Math.floor(time ?? video?.currentTime ?? 0)
+    const position = finishedRef.current ? video?.duration : time ?? video?.currentTime
+    const value = Math.floor(position || 0)
     if (value > 0 && !(pendingStartRef.current !== null && value < pendingStartRef.current - START_TOLERANCE_S)) {
       lastTimeRef.current = value
       onTimeUpdate?.(value)
@@ -277,7 +292,7 @@ export function PlayerScreen({
   useEffect(() => {
     const id = window.setInterval(() => {
       const video = videoRef.current
-      if (!video || video.paused || video.ended) return
+      if (!video || video.paused || video.ended || finishedRef.current) return
       const value = video.currentTime
       if (!Number.isFinite(value) || value <= 0 || pendingStartRef.current !== null) return
       if (Math.abs(value - lastTimeRef.current) < 1) return
@@ -501,6 +516,8 @@ export function PlayerScreen({
   /** The viewer chose a position: it replaces the one playback should have started from. */
   const onUserSeek = useCallback((time: number) => {
     pendingStartRef.current = null
+    finishedRef.current = false
+    setAutoNextAt(null)
     setCurrentTime(time)
   }, [])
   const keySeek = useKeySeek(videoRef, url, onUserSeek)
@@ -583,6 +600,14 @@ export function PlayerScreen({
     flushTime()
     callback()
   }, [flushTime])
+
+  /** The story is over: leave the credits and count the episode as watched. */
+  const finishEpisode = useCallback(() => {
+    if (!onPlayNextEpisode) return
+    finishedRef.current = Number.isFinite(videoRef.current?.duration)
+    setCreditsDismissed(true)
+    playAdjacentEpisode(onPlayNextEpisode)
+  }, [onPlayNextEpisode, playAdjacentEpisode])
 
   const applyAudioTrack = useCallback((listIndex: number) => {
     const video = videoRef.current
@@ -924,7 +949,7 @@ export function PlayerScreen({
         }
         pendingStartRef.current = null
       }
-      if (onTimeUpdate && Math.abs(video.currentTime - lastTimeRef.current) >= 10) {
+      if (onTimeUpdate && !finishedRef.current && Math.abs(video.currentTime - lastTimeRef.current) >= 10) {
         lastTimeRef.current = video.currentTime
         onTimeUpdate(video.currentTime)
       }
@@ -1028,8 +1053,29 @@ export function PlayerScreen({
   }, [])
 
   const remaining = duration - currentTime
-  const offerVisible = Boolean(nextEpisode && onPlayNextEpisode)
-    && !playbackError && duration > 0 && remaining > 0 && remaining <= NEXT_EPISODE_OFFER_S
+  const hasNext = Boolean(nextEpisode && onPlayNextEpisode)
+  const creditsStart = useCreditsStart(
+    subs.tracks,
+    subs.cache,
+    track => (track === subs.selection.main ? subs.shift.main : track === subs.selection.additional ? subs.shift.additional : 0),
+    duration,
+    hasNext && duration > 0 && currentTime >= duration * CREDITS_LOOKUP_SHARE
+  )
+  const inCredits = hasNext && !creditsDismissed && creditsStart !== null && currentTime >= creditsStart + CREDITS_DELAY_S
+  const offerVisible = hasNext && !playbackError && duration > 0 && remaining > 0
+    && (inCredits || remaining <= NEXT_EPISODE_OFFER_S)
+  // Opening a panel or seeking means the viewer is busy: the countdown starts over afterwards.
+  const mayCountDown = inCredits && offerVisible && controls.activePanel === 'none' && keySeek.target === null
+  const countdown = mayCountDown && autoNextAt !== null
+    ? Math.max(0, Math.ceil(Math.min(autoNextAt, duration) - currentTime))
+    : null
+
+  useEffect(() => {
+    if (!mayCountDown) setAutoNextAt(null)
+    else if (autoNextAt === null) setAutoNextAt(currentTime + CREDITS_COUNTDOWN_S)
+    else if (isPlaying && currentTime >= autoNextAt) finishEpisode()
+  }, [mayCountDown, autoNextAt, currentTime, isPlaying, finishEpisode])
+
   const focusZone: FocusZone = zone === 'offer' && !offerVisible ? 'timeline' : zone
 
   const audioValue = (audio: Audio | undefined) => (
@@ -1070,7 +1116,10 @@ export function PlayerScreen({
 
   const runControl = (id: PlayerControlId) => {
     if (id === 'previous') playAdjacentEpisode(onPlayPreviousEpisode)
-    else if (id === 'next') playAdjacentEpisode(onPlayNextEpisode)
+    else if (id === 'next') {
+      if (offerVisible) finishEpisode()
+      else playAdjacentEpisode(onPlayNextEpisode)
+    }
     else if (id === 'play') togglePlay()
     else togglePanel(id)
   }
@@ -1215,7 +1264,7 @@ export function PlayerScreen({
   const handleFocusedKey = (keyCode: number): boolean => {
     if (focusZone === 'offer') {
       if (keyCode === KEY_CODES.ENTER) {
-        playAdjacentEpisode(onPlayNextEpisode)
+        finishEpisode()
         return true
       }
       if (keyCode === KEY_CODES.UP) return true
@@ -1308,6 +1357,10 @@ export function PlayerScreen({
     }
 
     if (isBack) {
+      if (countdown !== null) {
+        setCreditsDismissed(true)
+        return true
+      }
       if (focusZone === 'timeline') exitPlayer()
       else hideControls()
       return true
@@ -1567,11 +1620,13 @@ export function PlayerScreen({
           onMouseLeave={leaveZone}
           onClick={(event) => {
             event.stopPropagation()
-            playAdjacentEpisode(onPlayNextEpisode)
+            finishEpisode()
           }}
         >
           <span class="player-key-cap" aria-hidden="true">{focusZone === 'offer' ? 'OK' : '▲'}</span>
           {t.playerNextEpisode}
+          {countdown !== null && <span class="player-next-countdown">{countdown}</span>}
+          {countdown !== null && <span class="player-next-cancel">{t.playerNextCancel}</span>}
         </button>
       )}
     </div>

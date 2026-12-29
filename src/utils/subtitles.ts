@@ -76,7 +76,7 @@ const SUBTITLE_LANG_PRIORITY: Record<string, number> = {
   en: 2, eng: 2,
 }
 
-function isForcedSubtitle(sub: { lang: string; forced?: boolean }): boolean {
+export function isForcedSubtitle(sub: { lang: string; forced?: boolean }): boolean {
   return Boolean(sub.forced) || /-forced$/i.test(sub.lang || '')
 }
 

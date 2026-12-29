@@ -153,5 +153,5 @@ export function useSubtitles(subtitles: Subtitle[], itemId: number, streamUrl: s
   const main = useSubtitleTrack(tracks[selection.main]?.url, cache)
   const additional = useSubtitleTrack(tracks[selection.additional]?.url, cache)
 
-  return { tracks, labels, selection, select, save, main, additional, shift, setShift }
+  return { tracks, labels, cache, selection, select, save, main, additional, shift, setShift }
 }
