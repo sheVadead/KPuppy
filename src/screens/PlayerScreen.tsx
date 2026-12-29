@@ -47,7 +47,7 @@ const PREVIEW_DELAY_MS = 500
 const NEXT_EPISODE_OFFER_S = 30
 /** The last scene often goes on for a moment after its last line. */
 const CREDITS_DELAY_S = 5
-const CREDITS_COUNTDOWN_S = 15
+const CREDITS_COUNTDOWN_S = 5
 /** Share of the episode after which its subtitle files are read to find the credits. */
 const CREDITS_LOOKUP_SHARE = 0.6
 
